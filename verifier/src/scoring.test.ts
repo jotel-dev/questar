@@ -18,6 +18,7 @@ import {
   encodeCanonicalAnswers,
   scoreAnswers,
 } from './scoring.js';
+import { loadDemoQuestSeed, seedDemoQuest } from './seed.js';
 
 const SAMPLE_QUESTIONS: TriviaQuestion[] = [
   {
@@ -33,11 +34,11 @@ const SAMPLE_QUESTIONS: TriviaQuestion[] = [
 ];
 
 function signSep43(kp: Keypair, message: string): string {
-  return kp.sign(hashSep43Message(message)).toString('base64');
+  return Buffer.from(kp.sign(hashSep43Message(message))).toString('base64');
 }
 
 function signRaw(kp: Keypair, message: string): string {
-  return kp.sign(Buffer.from(message, 'utf8')).toString('base64');
+  return Buffer.from(kp.sign(Buffer.from(message, 'utf8'))).toString('base64');
 }
 
 test('computeAnswerCommit matches sha256(answers || salt)', () => {
@@ -165,6 +166,7 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
         verifierPublicKey: null,
         contractId: null,
         txHash: null,
+        explorerUrl: null,
         status: 'DRY_RUN_READY',
       };
     },
@@ -293,6 +295,172 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
     });
     assert.equal(expiredRes.status, 401);
     assert.equal(submitCount, 1);
+  } finally {
+    store.close();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});
+
+test('Demo quest seed has 10 accurate Stellar questions, runtime-generated salt, and never leaks secrets', () => {
+  const seed = loadDemoQuestSeed();
+  assert.equal(seed.questions.length, 10);
+  assert.equal(seed.answerKey.length, 10);
+
+  const storeA = new SqliteVerifierStore(':memory:');
+  const storeB = new SqliteVerifierStore(':memory:');
+  try {
+    const seededA1 = seedDemoQuest(storeA, '1');
+    const seededA2 = seedDemoQuest(storeA, '1');
+    const seededB = seedDemoQuest(storeB, '1');
+
+    assert.equal(seededA1.alreadyExisted, false);
+    assert.equal(seededA2.alreadyExisted, true);
+    // Same DB preserves salt & commitment across repeated seed calls.
+    assert.equal(seededA1.answerCommitHex, seededA2.answerCommitHex);
+    // Distinct DBs generate fresh runtime salts -> distinct commitments!
+    assert.notEqual(seededA1.answerCommitHex, seededB.answerCommitHex);
+
+    const keyA = storeA.getQuestKey('1');
+    assert.ok(keyA);
+    assert.equal(keyA.salt.length, 32);
+    const recomputed = computeAnswerCommit(
+      encodeCanonicalAnswers(seed.answerKey),
+      keyA.salt,
+    ).toString('hex');
+    assert.equal(recomputed, seededA1.answerCommitHex);
+  } finally {
+    storeA.close();
+    storeB.close();
+  }
+});
+
+test('POST /api/quests generates server-side salt, binds draft, submits on-chain txHash, and triggers reveal', async () => {
+  const store = new SqliteVerifierStore(':memory:');
+  const fakeSubmitHash = 'aa'.repeat(32);
+  const fakeRevealHash = 'bb'.repeat(32);
+  let revealedPayload: { questId: bigint; answers: Buffer; salt: Buffer } | null =
+    null;
+
+  const app = createVerifierApp({
+    store,
+    chainConfig: {
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+      networkPassphrase: Networks.TESTNET,
+      contractId: 'CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2',
+      verifierSecretKey: '',
+      dryRun: false,
+    },
+    submitter: async (input) => ({
+      mode: 'submitted',
+      questId: input.questId.toString(),
+      player: input.player,
+      score: input.score,
+      verifierPublicKey: null,
+      contractId: 'CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2',
+      txHash: fakeSubmitHash,
+      explorerUrl: `https://stellar.expert/explorer/testnet/tx/${fakeSubmitHash}`,
+      status: 'SUCCESS',
+    }),
+    revealer: async (input) => {
+      revealedPayload = input;
+      return {
+        mode: 'submitted',
+        questId: input.questId.toString(),
+        verifierPublicKey: null,
+        contractId: 'CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2',
+        txHash: fakeRevealHash,
+        explorerUrl: `https://stellar.expert/explorer/testnet/tx/${fakeRevealHash}`,
+        status: 'SUCCESS',
+      };
+    },
+  });
+
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Create draft quest server-side (salt omitted -> generated on server, never returned).
+    const draftRes = await fetch(`${baseUrl}/api/quests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Server-Committed Quest',
+        description: 'Salt stays strictly on server.',
+        questions: SAMPLE_QUESTIONS,
+        answerKey: ['B', 'A'],
+        passThreshold: 50,
+      }),
+    });
+    assert.equal(draftRes.status, 201);
+    const draftText = await draftRes.text();
+    assert.equal(draftText.includes('answerKey'), false);
+    assert.equal(draftText.includes('"salt"'), false);
+
+    const draftBody = JSON.parse(draftText) as {
+      draftId: string;
+      answerCommitHex: string;
+    };
+    assert.ok(draftBody.draftId.startsWith('draft_'));
+    assert.equal(draftBody.answerCommitHex.length, 64);
+
+    // 2. Bind draft to confirmed on-chain quest ID "42".
+    const bindRes = await fetch(`${baseUrl}/api/quests/${draftBody.draftId}/bind`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ questId: '42' }),
+    });
+    assert.equal(bindRes.status, 200);
+
+    // 3. Player signs nonce and verifies -> receives real txHash + explorerUrl.
+    const player = Keypair.random();
+    const { nonce } = (await (await fetch(`${baseUrl}/api/nonce`)).json()) as {
+      nonce: string;
+    };
+    const msg = buildVerifyMessage('42', nonce);
+    const verifyRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        questId: '42',
+        player: player.publicKey(),
+        answers: ['B', 'A'],
+        nonce,
+        signature: signSep43(player, msg),
+      }),
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyBody = (await verifyRes.json()) as {
+      score: number;
+      txHash: string;
+      explorerUrl: string;
+    };
+    assert.equal(verifyBody.score, 100);
+    assert.equal(verifyBody.txHash, fakeSubmitHash);
+    assert.ok(verifyBody.explorerUrl.includes(fakeSubmitHash));
+
+    // 4. Trigger on-chain reveal via POST /api/quests/42/reveal.
+    const revealRes = await fetch(`${baseUrl}/api/quests/42/reveal`, {
+      method: 'POST',
+    });
+    assert.equal(revealRes.status, 200);
+    const revealBody = (await revealRes.json()) as {
+      txHash: string;
+      explorerUrl: string;
+    };
+    assert.equal(revealBody.txHash, fakeRevealHash);
+    assert.ok(revealBody.explorerUrl.includes(fakeRevealHash));
+    assert.ok(revealedPayload !== null);
+    const rev = revealedPayload as { questId: bigint; answers: Buffer; salt: Buffer };
+    assert.equal(rev.questId, 42n);
+    assert.equal(
+      computeAnswerCommit(rev.answers, rev.salt).toString('hex'),
+      draftBody.answerCommitHex,
+    );
   } finally {
     store.close();
     await new Promise<void>((resolve, reject) =>

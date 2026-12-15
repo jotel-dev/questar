@@ -269,6 +269,55 @@ export class SqliteVerifierStore {
     return result.changes === 1;
   }
 
+  /**
+   * Re-keys a server-side draft quest (e.g. `draft_<hex>`) to its confirmed
+   * on-chain numeric `quest_id` without exposing the stored answer key or salt.
+   */
+  bindDraftQuest(draftId: string, questId: string): StoredQuestKey | null {
+    const row = this.db
+      .prepare(
+        `SELECT quest_id, title, description, questions_json, answer_key_json,
+                salt, pass_threshold, answer_commit_hex, created_at
+         FROM quests WHERE quest_id = ?`,
+      )
+      .get(draftId) as (QuestRow & { created_at: number }) | undefined;
+
+    if (!row) return null;
+
+    const tx = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO quests (
+            quest_id, title, description, questions_json,
+            answer_key_json, salt, pass_threshold, answer_commit_hex, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          questId,
+          row.title,
+          row.description,
+          row.questions_json,
+          row.answer_key_json,
+          row.salt,
+          row.pass_threshold,
+          row.answer_commit_hex,
+          row.created_at,
+        );
+      if (draftId !== questId) {
+        this.db.prepare(`DELETE FROM quests WHERE quest_id = ?`).run(draftId);
+      }
+    });
+    tx();
+
+    return {
+      questId,
+      answerKey: JSON.parse(row.answer_key_json) as string[],
+      salt: row.salt,
+      passThreshold: row.pass_threshold,
+      answerCommitHex: row.answer_commit_hex,
+    };
+  }
+
   close(): void {
     this.db.close();
   }

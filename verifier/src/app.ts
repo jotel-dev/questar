@@ -1,13 +1,18 @@
+import { randomBytes } from 'node:crypto';
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import { StrKey } from '@stellar/stellar-sdk';
 import { buildVerifyMessage, verifyPlayerSignature } from './auth.js';
 import { SqliteVerifierStore, type TriviaQuestion } from './db.js';
-import { scoreAnswers } from './scoring.js';
+import { encodeCanonicalAnswers, scoreAnswers } from './scoring.js';
+import { seedDemoQuest } from './seed.js';
 import {
   getConfiguredVerifierPublicKey,
   loadChainConfigFromEnv,
+  revealOnChain,
   submitResultOnChain,
+  type ChainTxReceipt,
+  type RevealOnChainInput,
   type SubmitResultInput,
   type SubmitResultReceipt,
   type VerifierChainConfig,
@@ -23,6 +28,10 @@ export interface VerifierAppOptions {
     input: SubmitResultInput,
     config: VerifierChainConfig,
   ) => Promise<SubmitResultReceipt>;
+  revealer?: (
+    input: RevealOnChainInput,
+    config: VerifierChainConfig,
+  ) => Promise<ChainTxReceipt>;
 }
 
 function isValidQuestion(value: unknown): value is TriviaQuestion {
@@ -52,6 +61,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
   const store = options.store ?? new SqliteVerifierStore(dbPath);
   const chainConfig = options.chainConfig ?? loadChainConfigFromEnv();
   const submitter = options.submitter ?? submitResultOnChain;
+  const revealer = options.revealer ?? revealOnChain;
   const nowMs = options.nowMs ?? (() => Date.now());
 
   app.use(
@@ -70,6 +80,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       service: 'questar-verifier',
       network: 'testnet',
       dryRun: chainConfig.dryRun,
+      contractId: chainConfig.contractId || null,
       contractConfigured: Boolean(chainConfig.contractId),
       verifierPublicKey: getConfiguredVerifierPublicKey(chainConfig),
     });
@@ -103,6 +114,14 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
     });
   });
 
+  /**
+   * Creates a quest's question set, generates a random salt server-side (if not
+   * supplied), computes `sha256(answers || salt)`, persists in SQLite, and
+   * returns ONLY the commitment (never exposing answers or salt).
+   *
+   * When `questId` is omitted, stores a draft under `draft_<hex>` that can be
+   * bound to the confirmed on-chain `quest_id` via `POST /api/quests/:draftId/bind`.
+   */
   app.post('/api/quests', (req: Request, res: Response) => {
     const {
       questId,
@@ -115,12 +134,17 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       answerCommitHex,
     } = req.body ?? {};
 
+    const hasExplicitQuestId =
+      typeof questId === 'string' && questId.trim().length > 0;
+    if (hasExplicitQuestId && !/^\d+$/.test(questId)) {
+      res.status(400).json({ error: 'questId must be a numeric string.' });
+      return;
+    }
+
     if (
-      typeof questId !== 'string' ||
-      !/^\d+$/.test(questId) ||
       !Array.isArray(answerKey) ||
+      answerKey.length === 0 ||
       !answerKey.every((item) => typeof item === 'string') ||
-      typeof salt !== 'string' ||
       typeof passThreshold !== 'number' ||
       !Number.isInteger(passThreshold) ||
       passThreshold < 1 ||
@@ -128,7 +152,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
     ) {
       res.status(400).json({
         error:
-          'Invalid payload. Required: questId (numeric string), answerKey (string[]), salt (string), passThreshold (1..100).',
+          'Invalid payload. Required: answerKey (non-empty string[]), passThreshold (1..100), optional questId, questions, salt.',
       });
       return;
     }
@@ -145,22 +169,32 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       validatedQuestions = questions;
     }
 
+    const effectiveSalt =
+      typeof salt === 'string' && salt.trim().length > 0
+        ? salt
+        : randomBytes(16).toString('hex');
+    const storageKey = hasExplicitQuestId
+      ? questId
+      : `draft_${randomBytes(8).toString('hex')}`;
+
     try {
       const record = store.registerQuest({
-        questId,
+        questId: storageKey,
         title: typeof title === 'string' ? title : '',
         description: typeof description === 'string' ? description : '',
         questions: validatedQuestions,
         answerKey,
-        salt,
+        salt: effectiveSalt,
         passThreshold,
         answerCommitHex:
           typeof answerCommitHex === 'string' ? answerCommitHex : undefined,
         nowMs: nowMs(),
       });
 
+      // Never return answerKey or salt!
       res.status(201).json({
-        questId: record.questId,
+        questId: hasExplicitQuestId ? record.questId : null,
+        draftId: hasExplicitQuestId ? null : record.questId,
         passThreshold: record.passThreshold,
         questionCount: record.answerKey.length,
         answerCommitHex: record.answerCommitHex,
@@ -169,6 +203,98 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       res.status(400).json({
         error:
           err instanceof Error ? err.message : 'Failed to register quest key.',
+      });
+    }
+  });
+
+  /**
+   * Binds a server-side draft (`draft_<hex>`) to its confirmed on-chain numeric `questId`.
+   */
+  app.post('/api/quests/:draftId/bind', (req: Request, res: Response) => {
+    const draftId = String(req.params.draftId ?? '');
+    const { questId } = req.body ?? {};
+    if (typeof questId !== 'string' || !/^\d+$/.test(questId)) {
+      res.status(400).json({ error: 'questId must be a numeric string.' });
+      return;
+    }
+    const bound = store.bindDraftQuest(draftId, questId);
+    if (!bound) {
+      res.status(404).json({ error: `Draft "${draftId}" not found.` });
+      return;
+    }
+    res.json({
+      questId: bound.questId,
+      passThreshold: bound.passThreshold,
+      questionCount: bound.answerKey.length,
+      answerCommitHex: bound.answerCommitHex,
+    });
+  });
+
+  /**
+   * Seeds the 10-question Stellar demo quest from `verifier/data/demo-quest.seed.json`
+   * with a runtime-generated random salt stored only in SQLite.
+   */
+  app.post('/api/quests/seed-demo', (req: Request, res: Response) => {
+    const { questId } = req.body ?? {};
+    const targetId =
+      typeof questId === 'string' && /^\d+$/.test(questId)
+        ? questId
+        : `draft_${randomBytes(8).toString('hex')}`;
+    try {
+      const info = seedDemoQuest(store, targetId);
+      res.status(info.alreadyExisted ? 200 : 201).json({
+        questId: /^\d+$/.test(info.questId) ? info.questId : null,
+        draftId: /^\d+$/.test(info.questId) ? null : info.questId,
+        title: info.title,
+        description: info.description,
+        passThreshold: info.passThreshold,
+        questionCount: info.questionCount,
+        answerCommitHex: info.answerCommitHex,
+        alreadyExisted: info.alreadyExisted,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to seed demo quest.',
+      });
+    }
+  });
+
+  /**
+   * Calls `reveal(quest_id, answers, salt)` on-chain after the quest deadline
+   * using the answer key and salt stored in SQLite.
+   */
+  app.post('/api/quests/:id/reveal', async (req: Request, res: Response) => {
+    const questId = String(req.params.id ?? '');
+    if (!/^\d+$/.test(questId)) {
+      res.status(400).json({ error: 'Invalid quest id.' });
+      return;
+    }
+
+    const questKey = store.getQuestKey(questId);
+    if (!questKey) {
+      res.status(404).json({
+        error: `No answer key stored for quest #${questId}.`,
+      });
+      return;
+    }
+
+    try {
+      const answers = encodeCanonicalAnswers(questKey.answerKey);
+      const salt = Buffer.from(questKey.salt, 'utf8');
+      const receipt = await revealer(
+        { questId: BigInt(questId), answers, salt },
+        chainConfig,
+      );
+      res.json({
+        questId,
+        txHash: receipt.txHash,
+        explorerUrl: receipt.explorerUrl,
+        status: receipt.status,
+        mode: receipt.mode,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Reveal transaction failed.',
       });
     }
   });
@@ -255,6 +381,8 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
         questId,
         player,
         ...scored,
+        txHash: submission.txHash,
+        explorerUrl: submission.explorerUrl,
         submission,
       });
     } catch (err) {

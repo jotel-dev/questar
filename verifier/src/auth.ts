@@ -12,7 +12,7 @@ export function buildVerifyMessage(questId: string, nonce: string): string {
 }
 
 /**
- * Computes the SEP-0043 message digest (`sha256("Stellar Signed Message:\n" || message)`)
+ * Computes the SEP-53 message digest (`sha256("Stellar Signed Message:\n" || message)`)
  * signed by Freighter and `@creit.tech/stellar-wallets-kit`'s `signMessage`.
  */
 export function hashSep43Message(message: string): Buffer {
@@ -23,7 +23,7 @@ export function hashSep43Message(message: string): Buffer {
 }
 
 /**
- * Decodes a 64-byte Ed25519 signature encoded as base64 (SEP-0043) or 128-char hex.
+ * Decodes a 64-byte Ed25519 signature encoded as base64 (SEP-53) or 128-char hex.
  */
 export function decodeSignature(signature: string): Buffer | null {
   const trimmed = signature.trim();
@@ -46,7 +46,7 @@ export function decodeSignature(signature: string): Buffer | null {
  * Verifies an Ed25519 player signature over `message` against `playerAddress` (`G...`).
  *
  * Accepts both:
- * 1. SEP-0043 wallet `signMessage` signatures (`ed25519_sign(sha256("Stellar Signed Message:\n" || message))`), and
+ * 1. SEP-53 wallet `signMessage` signatures (`ed25519_sign(sha256("Stellar Signed Message:\n" || message))`), and
  * 2. Direct Ed25519 signatures over UTF-8 `message` bytes.
  */
 export function verifyPlayerSignature(

@@ -11,11 +11,12 @@
     "test": "tsc && node --test dist/scoring.test.js"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^14.0.0",
+    "@stellar/stellar-sdk": "17.4.0",
     "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "questar-bindings": "file:../packages/questar-bindings"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
