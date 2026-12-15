@@ -1,9 +1,9 @@
 /**
- * `QuestarClient` interface mirroring the Soroban contract entrypoints.
+ * `QuestarClient` interface mirroring the Soroban contract entrypoints and
+ * verifier-backed trivia question / scoring endpoints.
  *
- * `MockQuestarClient` implements this interface in memory for local testing;
- * after Testnet deployment, a bindings-backed `SorobanQuestarClient` drops in
- * behind the exact same interface.
+ * `MockQuestarClient` implements this interface in memory when `VITE_USE_MOCK=true` (default);
+ * `RealQuestarClient` implements the Testnet RPC + `/verifier` bridge when `VITE_USE_MOCK=false`.
  */
 
 import type {
@@ -11,14 +11,21 @@ import type {
   ClaimParams,
   CreateQuestParams,
   Quest,
+  QuestMetadata,
   ReclaimParams,
   RevealParams,
   Submission,
   SubmitResultParams,
   TokenAccounting,
+  TriviaQuestion,
+  VerifySubmissionParams,
+  VerifySubmissionResult,
 } from '../types/questar';
 
 export interface QuestarClient {
+  /** Whether this client runs in local in-memory mock mode. */
+  readonly isMock: boolean;
+
   /** Creates and funds a new quest, returning its 1-indexed `quest_id`. */
   createQuest(params: CreateQuestParams): Promise<bigint>;
 
@@ -48,6 +55,30 @@ export interface QuestarClient {
 
   /** Fetches per-token aggregate pool accounting. */
   getTokenAccounting(token: string): Promise<TokenAccounting>;
+
+  /**
+   * Fetches public trivia questions for `questId` (never returns the answer key).
+   * Backed by `GET /api/quests/:id/questions` in `RealQuestarClient`.
+   */
+  getQuestQuestions(questId: bigint): Promise<TriviaQuestion[]>;
+
+  /**
+   * Submits player answers for scoring and on-chain `submit_result`.
+   * In `RealQuestarClient`, requests a nonce from `GET /api/nonce`, signs
+   * `"questar:verify:<quest_id>:<nonce>"`, and posts to `POST /api/verify`.
+   */
+  submitAnswersAndVerify(
+    params: VerifySubmissionParams,
+  ): Promise<VerifySubmissionResult>;
+
+  /** Returns cached off-chain display metadata for a quest if available. */
+  getQuestMetadata(questId: bigint): QuestMetadata | null;
+
+  /** Stores off-chain display metadata for a newly created quest. */
+  setQuestMetadata(meta: QuestMetadata): void;
+
+  /** Returns known token balance for display (mock balance or 0n until RPC wired). */
+  getWalletBalance(token: string, owner: string): bigint;
 
   /** Returns current ledger timestamp (Unix seconds). */
   getNow(): bigint;

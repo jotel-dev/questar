@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   bytesToHex,
   computeAnswerCommit,
@@ -7,6 +7,7 @@ import {
 } from './crypto';
 import { formatQuestarError, QuestarContractError } from './errors';
 import { MockQuestarClient } from './mockClient';
+import { RealQuestarClient } from './realClient';
 import { makeDemoAccountAddress, makeDemoContractAddress } from './stellar';
 
 describe('Questar web crypto, error mapping, and MockQuestarClient', () => {
@@ -92,5 +93,68 @@ describe('Questar web crypto, error mapping, and MockQuestarClient', () => {
     await expect(client.reclaim({ questId, sponsor })).rejects.toMatchObject({
       errorName: 'NothingToReclaim',
     });
+  });
+
+  it('RealQuestarClient fetches questions, signs verifier nonce challenge, and throws not deployed yet on contract calls', async () => {
+    const client = new RealQuestarClient({
+      contractId: 'CDEMO',
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+      verifierUrl: 'http://localhost:8787',
+    });
+
+    await expect(client.listQuests()).rejects.toThrow(/not deployed yet/i);
+    await expect(client.getQuest(1n)).rejects.toThrow(/not deployed yet/i);
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/quests/1/questions')) {
+        return new Response(
+          JSON.stringify({
+            questId: '1',
+            questions: [
+              {
+                id: 'q1',
+                prompt: 'Test prompt?',
+                options: ['A: 1', 'B: 2', 'C: 3', 'D: 4'],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/nonce')) {
+        return new Response(JSON.stringify({ nonce: 'deadbeef01' }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/api/verify')) {
+        return new Response(
+          JSON.stringify({ score: 100, passed: true }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const questions = await client.getQuestQuestions(1n);
+      expect(questions).toHaveLength(1);
+      expect(questions[0].prompt).toBe('Test prompt?');
+
+      let signedPayload = '';
+      const res = await client.submitAnswersAndVerify({
+        questId: 1n,
+        player: makeDemoAccountAddress(5),
+        answers: ['A'],
+        signMessage: async (msg) => {
+          signedPayload = msg;
+          return 'mock-sig-base64';
+        },
+      });
+      expect(signedPayload).toBe('questar:verify:1:deadbeef01');
+      expect(res).toEqual({ score: 100, passed: true, reserved: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -5,6 +5,7 @@
 import { Networks, StrKey } from '@stellar/stellar-sdk';
 
 export const STELLAR_TESTNET_CONFIG = {
+  useMock: import.meta.env.VITE_USE_MOCK !== 'false',
   networkName: 'Testnet',
   networkPassphrase:
     import.meta.env.VITE_STELLAR_NETWORK_PASSPHRASE || Networks.TESTNET,
@@ -38,14 +39,18 @@ export function makeDemoAccountAddress(seedByte: number): string {
   const raw = new Uint8Array(32);
   raw.fill(seedByte & 0xff);
   raw[0] = (seedByte * 17 + 3) & 0xff;
-  return StrKey.encodeEd25519PublicKey(raw);
+  return StrKey.encodeEd25519PublicKey(
+    raw as Parameters<typeof StrKey.encodeEd25519PublicKey>[0],
+  );
 }
 
 export function makeDemoContractAddress(seedByte: number): string {
   const raw = new Uint8Array(32);
   raw.fill(seedByte & 0xff);
   raw[0] = (seedByte * 31 + 7) & 0xff;
-  return StrKey.encodeContract(raw);
+  return StrKey.encodeContract(
+    raw as Parameters<typeof StrKey.encodeContract>[0],
+  );
 }
 
 export function shortenAddress(address: string, head = 5, tail = 4): string {

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { formatQuestarError } from '../lib/errors';
-import type { MockQuestarClient } from '../lib/mockClient';
+import type { QuestarClient } from '../lib/client';
 import { formatTokenAmount, shortenAddress } from '../lib/stellar';
 import type { Quest, Submission } from '../types/questar';
 
 interface ClaimPageProps {
-  client: MockQuestarClient;
+  client: QuestarClient;
   quests: Quest[];
   selectedQuestId: bigint | null;
   activeWallet: string;

@@ -10,7 +10,7 @@ import {
   generateRandomSalt,
 } from '../lib/crypto';
 import { formatQuestarError } from '../lib/errors';
-import type { MockQuestarClient } from '../lib/mockClient';
+import type { QuestarClient } from '../lib/client';
 import {
   formatTokenAmount,
   isValidAccountAddress,
@@ -20,7 +20,7 @@ import {
 import type { TriviaQuestion } from '../types/questar';
 
 interface CreateQuestPageProps {
-  client: MockQuestarClient;
+  client: QuestarClient;
   activeWallet: string;
   onCreated: (questId: bigint) => void;
 }

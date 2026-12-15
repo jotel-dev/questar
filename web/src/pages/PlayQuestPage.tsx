@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
+import type { QuestarClient } from '../lib/client';
 import { formatQuestarError } from '../lib/errors';
-import type { MockQuestarClient } from '../lib/mockClient';
 import { formatTimeRemaining, formatTokenAmount } from '../lib/stellar';
-import type { Quest, Submission } from '../types/questar';
+import type { Quest, Submission, TriviaQuestion } from '../types/questar';
 
 interface PlayQuestPageProps {
-  client: MockQuestarClient;
+  client: QuestarClient;
   quests: Quest[];
   selectedQuestId: bigint | null;
   activeWallet: string;
+  signMessage?: (message: string) => Promise<string>;
   now: bigint;
   onSelectQuest: (questId: bigint) => void;
   onSubmitted: () => void;
@@ -22,6 +23,7 @@ export function PlayQuestPage({
   quests,
   selectedQuestId,
   activeWallet,
+  signMessage,
   now,
   onSelectQuest,
   onSubmitted,
@@ -31,6 +33,8 @@ export function PlayQuestPage({
     quests.find((q) => q.id === selectedQuestId) ?? quests[0] ?? null;
   const meta = activeQuest ? client.getQuestMetadata(activeQuest.id) : null;
 
+  const [questions, setQuestions] = useState<TriviaQuestion[]>([]);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>(
     {},
   );
@@ -48,16 +52,41 @@ export function PlayQuestPage({
     setSelectedAnswers({});
     setErrorMsg(null);
     setResultBanner(null);
+
     if (!activeQuest) {
+      setQuestions([]);
       setExistingSubmission(null);
       return;
     }
+
     let cancelled = false;
+    setLoadingQuestions(true);
+
     void client
-      .getSubmission(activeQuest.id, activeWallet)
-      .then((sub) => {
-        if (!cancelled) setExistingSubmission(sub);
+      .getQuestQuestions(activeQuest.id)
+      .then((qs) => {
+        if (!cancelled) setQuestions(qs);
+      })
+      .catch((err) => {
+        if (!cancelled) setErrorMsg(formatQuestarError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQuestions(false);
       });
+
+    if (activeWallet) {
+      void client
+        .getSubmission(activeQuest.id, activeWallet)
+        .then((sub) => {
+          if (!cancelled) setExistingSubmission(sub);
+        })
+        .catch(() => {
+          if (!cancelled) setExistingSubmission(null);
+        });
+    } else {
+      setExistingSubmission(null);
+    }
+
     return () => {
       cancelled = true;
     };
@@ -67,12 +96,15 @@ export function PlayQuestPage({
     return (
       <section className="card">
         <h1>Play Quest</h1>
-        <p className="muted">No quests available yet. Create one first.</p>
+        <p className="muted">
+          {client.isMock
+            ? 'No quests available yet. Create one first.'
+            : 'No quests loaded yet — deploy the Questar contract on Testnet or switch VITE_USE_MOCK=true.'}
+        </p>
       </section>
     );
   }
 
-  const questions = meta?.questions ?? [];
   const ended = now >= activeQuest.deadline;
   const allAnswered =
     questions.length > 0 &&
@@ -84,41 +116,32 @@ export function PlayQuestPage({
     setErrorMsg(null);
     setResultBanner(null);
 
+    if (!activeWallet) {
+      setErrorMsg('Please connect a Stellar wallet before submitting answers.');
+      return;
+    }
     if (!allAnswered) {
-      setErrorMsg('Please select an answer for every question before submitting.');
+      setErrorMsg(
+        'Please select an answer for every question before submitting.',
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const answerKey = meta?.localAnswerKey ?? [];
-      let correct = 0;
-      questions.forEach((q, idx) => {
-        if (selectedAnswers[q.id] === answerKey[idx]) {
-          correct += 1;
-        }
-      });
-      const score =
-        questions.length > 0
-          ? Math.round((correct / questions.length) * 100)
-          : 0;
-
-      // In Mock Mode, the verifier scores the player's answers and posts submit_result.
-      // After Testnet deploy, this POSTs to `/verifier` (`POST /api/verify`) which signs on-chain.
-      await client.submitResult({
+      const orderedAnswers = questions.map((q) => selectedAnswers[q.id]);
+      const result = await client.submitAnswersAndVerify({
         questId: activeQuest.id,
         player: activeWallet,
-        score,
-        caller: activeQuest.verifier,
+        answers: orderedAnswers,
+        signMessage,
       });
 
-      const sub = await client.getSubmission(activeQuest.id, activeWallet);
+      const sub = await client
+        .getSubmission(activeQuest.id, activeWallet)
+        .catch(() => null);
       setExistingSubmission(sub);
-      setResultBanner({
-        score,
-        passed: score >= activeQuest.passThreshold,
-        reserved: sub?.reserved ?? false,
-      });
+      setResultBanner(result);
       onSubmitted();
     } catch (err) {
       setErrorMsg(formatQuestarError(err));
@@ -133,8 +156,9 @@ export function PlayQuestPage({
         <div>
           <h1>Play Quest</h1>
           <p>
-            Submit your answers before the deadline. The backend verifier scores
-            your submission and posts the result on-chain.
+            Questions are fetched without the answer key via{' '}
+            <code>getQuestQuestions</code>. Submitting signs a single-use nonce
+            challenge for the backend verifier.
           </p>
         </div>
 
@@ -255,46 +279,57 @@ export function PlayQuestPage({
       )}
 
       <form className="card" onSubmit={handleSubmit}>
-        {questions.map((question, qIdx) => (
-          <div key={question.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-            <div style={{ fontWeight: 600 }}>
-              {qIdx + 1}. {question.prompt}
+        {loadingQuestions ? (
+          <p className="muted">Loading quest questions…</p>
+        ) : (
+          questions.map((question, qIdx) => (
+            <div
+              key={question.id}
+              style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
+            >
+              <div style={{ fontWeight: 600 }}>
+                {qIdx + 1}. {question.prompt}
+              </div>
+              <div className="option-list">
+                {question.options.map((opt, optIdx) => {
+                  const letter = CHOICE_LETTERS[optIdx];
+                  const isSelected = selectedAnswers[question.id] === letter;
+                  return (
+                    <button
+                      key={letter}
+                      type="button"
+                      className={`option-btn ${isSelected ? 'selected' : ''}`}
+                      onClick={() =>
+                        setSelectedAnswers((prev) => ({
+                          ...prev,
+                          [question.id]: letter,
+                        }))
+                      }
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="option-list">
-              {question.options.map((opt, optIdx) => {
-                const letter = CHOICE_LETTERS[optIdx];
-                const isSelected = selectedAnswers[question.id] === letter;
-                return (
-                  <button
-                    key={letter}
-                    type="button"
-                    className={`option-btn ${isSelected ? 'selected' : ''}`}
-                    onClick={() =>
-                      setSelectedAnswers((prev) => ({
-                        ...prev,
-                        [question.id]: letter,
-                      }))
-                    }
-                  >
-                    {opt}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+          ))
+        )}
 
         <div className="actions-row">
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={submitting || questions.length === 0}
+            disabled={submitting || loadingQuestions || questions.length === 0}
           >
-            {submitting ? 'Scoring & Submitting…' : 'Submit Answers'}
+            {submitting ? 'Signing & Submitting…' : 'Submit Answers'}
           </button>
           {ended && (
-            <span className="muted" style={{ fontSize: '0.84rem', alignSelf: 'center' }}>
-              Deadline passed — submitting will demonstrate the contract&apos;s DeadlinePassed guard.
+            <span
+              className="muted"
+              style={{ fontSize: '0.84rem', alignSelf: 'center' }}
+            >
+              Deadline passed — submitting will demonstrate the contract&apos;s
+              DeadlinePassed guard.
             </span>
           )}
         </div>

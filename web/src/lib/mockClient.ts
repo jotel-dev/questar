@@ -16,6 +16,9 @@ import type {
   Submission,
   SubmitResultParams,
   TokenAccounting,
+  TriviaQuestion,
+  VerifySubmissionParams,
+  VerifySubmissionResult,
 } from '../types/questar';
 import {
   DEFAULT_SPONSOR_ADDRESS,
@@ -31,6 +34,7 @@ const MAX_I128 = (1n << 127n) - 1n;
  * donation-safe solvency invariant.
  */
 export class MockQuestarClient implements QuestarClient {
+  public readonly isMock = true;
   private nextQuestId = 1n;
   private clockOffsetSeconds = 0n;
   private quests = new Map<bigint, Quest>();
@@ -77,6 +81,64 @@ export class MockQuestarClient implements QuestarClient {
 
   getQuestMetadata(questId: bigint): QuestMetadata | null {
     return this.metadata.get(questId) ?? null;
+  }
+
+  /**
+   * Returns ONLY public trivia questions for `questId` (never the answer key or salt),
+   * mirroring `GET /api/quests/:id/questions`.
+   */
+  async getQuestQuestions(questId: bigint): Promise<TriviaQuestion[]> {
+    const meta = this.metadata.get(questId);
+    if (!meta) return [];
+    return meta.questions.map((q) => ({
+      id: q.id,
+      prompt: q.prompt,
+      options: [...q.options] as [string, string, string, string],
+    }));
+  }
+
+  async submitAnswersAndVerify(
+    params: VerifySubmissionParams,
+  ): Promise<VerifySubmissionResult> {
+    const quest = this.quests.get(params.questId);
+    if (!quest) {
+      throw new QuestarContractError('QuestNotFound');
+    }
+    const meta = this.metadata.get(params.questId);
+    const answerKey = meta?.localAnswerKey ?? [];
+    if (answerKey.length === 0) {
+      throw new Error('No answer key registered for this mock quest.');
+    }
+    if (params.answers.length !== answerKey.length) {
+      throw new Error(
+        `Expected ${answerKey.length} answers, received ${params.answers.length}.`,
+      );
+    }
+
+    let correct = 0;
+    for (let i = 0; i < answerKey.length; i += 1) {
+      if (
+        params.answers[i].trim().toUpperCase() ===
+        answerKey[i].trim().toUpperCase()
+      ) {
+        correct += 1;
+      }
+    }
+    const score = Math.round((correct / answerKey.length) * 100);
+
+    await this.submitResult({
+      questId: params.questId,
+      player: params.player,
+      score,
+      caller: quest.verifier,
+    });
+
+    const sub = await this.getSubmission(params.questId, params.player);
+    return {
+      score,
+      passed: score >= quest.passThreshold,
+      reserved: sub?.reserved ?? false,
+    };
   }
 
   private assertSolvencyInvariant(token: string): void {

@@ -86,7 +86,21 @@ export interface QuestMetadata {
   tokenSymbol: string;
   tokenDecimals: number;
   questions: TriviaQuestion[];
-  /** Optional local-only answer key & salt for mock play/reveal testing (never on-chain before reveal). */
+  /** Optional local-only answer key & salt for mock play/reveal testing (never exposed to Play page). */
   localAnswerKey?: string[];
   localSalt?: string;
+}
+
+export interface VerifySubmissionParams {
+  questId: bigint;
+  player: string;
+  answers: string[];
+  /** Required in real mode to sign `"questar:verify:<quest_id>:<nonce>"` via wallet kit. */
+  signMessage?: (message: string) => Promise<string>;
+}
+
+export interface VerifySubmissionResult {
+  score: number;
+  passed: boolean;
+  reserved: boolean;
 }

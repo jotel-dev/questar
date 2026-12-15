@@ -3,13 +3,13 @@ import {
   formatTokenAmount,
   shortenAddress,
 } from '../lib/stellar';
-import type { MockQuestarClient } from '../lib/mockClient';
+import type { QuestarClient } from '../lib/client';
 import type { Quest } from '../types/questar';
 
 export type RouteName = 'quests' | 'create' | 'play' | 'claim' | 'reveal';
 
 interface QuestListPageProps {
-  client: MockQuestarClient;
+  client: QuestarClient;
   quests: Quest[];
   now: bigint;
   onNavigate: (route: RouteName, questId?: bigint) => void;

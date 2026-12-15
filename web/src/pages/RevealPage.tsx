@@ -7,7 +7,7 @@ import {
   utf8ToBytes,
 } from '../lib/crypto';
 import { formatQuestarError } from '../lib/errors';
-import type { MockQuestarClient } from '../lib/mockClient';
+import type { QuestarClient } from '../lib/client';
 import {
   formatTimeRemaining,
   formatTimestamp,
@@ -17,7 +17,7 @@ import {
 import type { AnswerReveal, Quest } from '../types/questar';
 
 interface RevealPageProps {
-  client: MockQuestarClient;
+  client: QuestarClient;
   quests: Quest[];
   selectedQuestId: bigint | null;
   activeWallet: string;
