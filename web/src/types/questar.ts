@@ -1,0 +1,92 @@
+/**
+ * TypeScript domain types mirroring the Questar Soroban contract (`contracts/questar/src/types.rs`)
+ * plus off-chain trivia question metadata used by the frontend.
+ */
+
+export interface Quest {
+  id: bigint;
+  sponsor: string;
+  token: string;
+  rewardPerPass: bigint;
+  maxWinners: number;
+  passThreshold: number;
+  answerCommit: Uint8Array;
+  deadline: bigint;
+  verifier: string;
+  winnersClaimed: number;
+  winnersReserved: number;
+  remainingPool: bigint;
+  unclaimedOwed: bigint;
+  revealed: boolean;
+  reclaimed: boolean;
+}
+
+export interface Submission {
+  score: number;
+  reserved: boolean;
+  claimed: boolean;
+}
+
+export interface AnswerReveal {
+  answers: Uint8Array;
+  salt: Uint8Array;
+}
+
+export interface TokenAccounting {
+  totalRemainingPools: bigint;
+  totalUnclaimedOwed: bigint;
+}
+
+export interface CreateQuestParams {
+  sponsor: string;
+  token: string;
+  rewardPerPass: bigint;
+  maxWinners: number;
+  passThreshold: number;
+  answerCommit: Uint8Array;
+  deadline: bigint;
+  verifier: string;
+}
+
+export interface SubmitResultParams {
+  questId: bigint;
+  player: string;
+  score: number;
+  /** Caller address for mock auth verification (must equal quest.verifier). */
+  caller?: string;
+}
+
+export interface ClaimParams {
+  questId: bigint;
+  player: string;
+}
+
+export interface RevealParams {
+  questId: bigint;
+  answers: Uint8Array;
+  salt: Uint8Array;
+}
+
+export interface ReclaimParams {
+  questId: bigint;
+  /** Caller address for mock auth verification (must equal quest.sponsor). */
+  sponsor: string;
+}
+
+export interface TriviaQuestion {
+  id: string;
+  prompt: string;
+  options: [string, string, string, string];
+}
+
+export interface QuestMetadata {
+  questId: bigint;
+  title: string;
+  description: string;
+  tokenSymbol: string;
+  tokenDecimals: number;
+  questions: TriviaQuestion[];
+  /** Optional local-only answer key & salt for mock play/reveal testing (never on-chain before reveal). */
+  localAnswerKey?: string[];
+  localSalt?: string;
+}
