@@ -35,10 +35,10 @@
     },
     {
       "id": "q4",
-      "prompt": "Approximately how fast does a ledger close with deterministic finality on Stellar?",
+      "prompt": "Approximately how fast does a ledger close with deterministic finality on Stellar mainnet?",
       "options": [
         "A: Every 10 minutes",
-        "B: Roughly every 5 to 6 seconds",
+        "B: About 5 seconds",
         "C: Every 24 hours",
         "D: Every 60 seconds with probabilistic confirmation"
       ]
@@ -75,10 +75,10 @@
     },
     {
       "id": "q8",
-      "prompt": "Which NIST post-quantum signature algorithm did Stellar Protocol 30 (CAP-0087) add as native Soroban host functions?",
+      "prompt": "Which NIST post-quantum signature algorithm did Stellar Protocol 30 (CAP-0087) add native Soroban host functions for contracts to verify (while network transaction signatures remain Ed25519)?",
       "options": [
         "A: RSA-4096",
-        "B: ML-DSA (Module-Lattice-Based Digital Signature Algorithm)",
+        "B: ML-DSA — contracts can verify ML-DSA signatures while network transaction signatures remain Ed25519",
         "C: Secp256k1",
         "D: BLS12-381"
       ]
