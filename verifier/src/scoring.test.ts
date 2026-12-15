@@ -1,18 +1,43 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { Networks, StrKey } from '@stellar/stellar-sdk';
+import { Keypair, Networks } from '@stellar/stellar-sdk';
 import { createVerifierApp } from './app.js';
 import {
-  QuestKeyStore,
+  NONCE_TTL_MS,
+  buildVerifyMessage,
+  hashSep43Message,
+  verifyPlayerSignature,
+} from './auth.js';
+import { SqliteVerifierStore, type TriviaQuestion } from './db.js';
+import {
   computeAnswerCommit,
   encodeCanonicalAnswers,
   scoreAnswers,
 } from './scoring.js';
 
-function demoAccount(seedByte: number): string {
-  const raw = Buffer.alloc(32, seedByte);
-  return StrKey.encodeEd25519PublicKey(raw);
+const SAMPLE_QUESTIONS: TriviaQuestion[] = [
+  {
+    id: 'q1',
+    prompt: 'Which target does Soroban Protocol 30 require?',
+    options: ['A: wasm32-unknown', 'B: wasm32v1-none', 'C: x86', 'D: arm64'],
+  },
+  {
+    id: 'q2',
+    prompt: 'What consensus secures Stellar?',
+    options: ['A: SCP (FBA)', 'B: PoW', 'C: PoA', 'D: Raft'],
+  },
+];
+
+function signSep43(kp: Keypair, message: string): string {
+  return kp.sign(hashSep43Message(message)).toString('base64');
+}
+
+function signRaw(kp: Keypair, message: string): string {
+  return kp.sign(Buffer.from(message, 'utf8')).toString('base64');
 }
 
 test('computeAnswerCommit matches sha256(answers || salt)', () => {
@@ -39,25 +64,89 @@ test('scoreAnswers computes percentage and pass/fail accurately', () => {
   assert.equal(fail.passed, false);
 });
 
-test('QuestKeyStore rejects answer key whose hash mismatches commitment', () => {
-  const store = new QuestKeyStore();
-  assert.throws(() => {
-    store.register({
-      questId: '1',
-      answerKey: ['A', 'B'],
-      salt: 'secret-salt',
-      passThreshold: 50,
-      answerCommitHex: '00'.repeat(32),
-    });
-  }, /do not match/);
+test('verifyPlayerSignature accepts SEP-0043 and raw Ed25519 signatures and rejects wrong keys', () => {
+  const player = Keypair.random();
+  const impostor = Keypair.random();
+  const msg = buildVerifyMessage('1', 'abc123');
+
+  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signSep43(player, msg)), true);
+  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signRaw(player, msg)), true);
+  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signSep43(impostor, msg)), false);
+  assert.equal(verifyPlayerSignature(player.publicKey(), 'tampered', signSep43(player, msg)), false);
 });
 
-test('Express verifier API registers quest key, scores player, and invokes submitter', async () => {
-  const store = new QuestKeyStore();
+test('SqliteVerifierStore rejects mismatched commitment and persists quests + used nonces across restarts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'questar-verifier-test-'));
+  const dbPath = join(dir, 'verifier.db');
+
+  try {
+    const store1 = new SqliteVerifierStore(dbPath);
+    assert.throws(() => {
+      store1.registerQuest({
+        questId: '1',
+        answerKey: ['B', 'A'],
+        salt: 'secret-salt',
+        passThreshold: 50,
+        answerCommitHex: '00'.repeat(32),
+      });
+    }, /do not match/);
+
+    const commitHex = computeAnswerCommit(
+      encodeCanonicalAnswers(['B', 'A']),
+      'restart-secret-salt',
+    ).toString('hex');
+
+    store1.registerQuest({
+      questId: '7',
+      title: 'Restart Persistence Quest',
+      description: 'Survives process restart.',
+      questions: SAMPLE_QUESTIONS,
+      answerKey: ['B', 'A'],
+      salt: 'restart-secret-salt',
+      passThreshold: 50,
+      answerCommitHex: commitHex,
+    });
+
+    const issued = store1.issueNonce(10_000);
+    assert.equal(store1.checkNonce(issued.nonce, 10_001).ok, true);
+    assert.equal(store1.consumeNonce(issued.nonce, Keypair.random().publicKey(), 10_002), true);
+    store1.close();
+
+    // Simulate process restart by opening a brand-new SQLite handle on the same file.
+    const store2 = new SqliteVerifierStore(dbPath);
+    try {
+      const persistedKey = store2.getQuestKey('7');
+      assert.ok(persistedKey);
+      assert.deepEqual(persistedKey.answerKey, ['B', 'A']);
+      assert.equal(persistedKey.answerCommitHex, commitHex);
+
+      const persistedQuestions = store2.getQuestQuestions('7');
+      assert.ok(persistedQuestions);
+      assert.equal(persistedQuestions.questions.length, 2);
+      assert.equal(persistedQuestions.title, 'Restart Persistence Quest');
+
+      // Consumed nonce from before restart must STILL be rejected as a replay!
+      assert.deepEqual(store2.checkNonce(issued.nonce, 10_005), {
+        ok: false,
+        reason: 'replayed',
+      });
+    } finally {
+      store2.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, and hides answer keys on GET /questions', async () => {
+  let currentNow = 1_700_000_000_000;
+  const store = new SqliteVerifierStore(':memory:');
+  let submitCount = 0;
   let captured: { questId: bigint; player: string; score: number } | null = null;
 
   const app = createVerifierApp({
-    keyStore: store,
+    store,
+    nowMs: () => currentNow,
     chainConfig: {
       rpcUrl: 'https://soroban-testnet.stellar.org',
       networkPassphrase: Networks.TESTNET,
@@ -66,6 +155,7 @@ test('Express verifier API registers quest key, scores player, and invokes submi
       dryRun: true,
     },
     submitter: async (input) => {
+      submitCount += 1;
       captured = input;
       return {
         mode: 'dry-run',
@@ -87,15 +177,10 @@ test('Express verifier API registers quest key, scores player, and invokes submi
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    const healthRes = await fetch(`${baseUrl}/health`);
-    assert.equal(healthRes.status, 200);
-    const health = (await healthRes.json()) as { ok: boolean; network: string };
-    assert.equal(health.ok, true);
-    assert.equal(health.network, 'testnet');
-
+    const secretSalt = 'super-secret-salt-do-not-leak';
     const commitHex = computeAnswerCommit(
       encodeCanonicalAnswers(['B', 'A']),
-      'demo-salt',
+      secretSalt,
     ).toString('hex');
 
     const regRes = await fetch(`${baseUrl}/api/quests`, {
@@ -103,47 +188,113 @@ test('Express verifier API registers quest key, scores player, and invokes submi
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         questId: '1',
+        title: 'Soroban Quiz',
+        description: 'Public description',
+        questions: SAMPLE_QUESTIONS,
         answerKey: ['B', 'A'],
-        salt: 'demo-salt',
+        salt: secretSalt,
         passThreshold: 50,
         answerCommitHex: commitHex,
       }),
     });
     assert.equal(regRes.status, 201);
 
-    const player = demoAccount(7);
-    const verifyRes = await fetch(`${baseUrl}/api/verify`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        questId: '1',
-        player,
-        answers: ['B', 'A'],
-      }),
-    });
-    assert.equal(verifyRes.status, 200);
-    const body = (await verifyRes.json()) as {
-      score: number;
-      passed: boolean;
-      submission: { mode: string };
-    };
-    assert.equal(body.score, 100);
-    assert.equal(body.passed, true);
-    assert.equal(body.submission.mode, 'dry-run');
-    assert.deepEqual(captured, { questId: 1n, player, score: 100 });
+    // GET /api/quests/:id/questions returns questions ONLY, never answerKey or salt.
+    const qRes = await fetch(`${baseUrl}/api/quests/1/questions`);
+    assert.equal(qRes.status, 200);
+    const qText = await qRes.text();
+    assert.equal(qText.includes(secretSalt), false);
+    assert.equal(qText.includes('answerKey'), false);
+    assert.equal(qText.includes('"salt"'), false);
+    const qJson = JSON.parse(qText) as { questions: TriviaQuestion[] };
+    assert.equal(qJson.questions.length, 2);
 
-    // Invalid Stellar address rejected with 400.
-    const badRes = await fetch(`${baseUrl}/api/verify`, {
+    const player = Keypair.random();
+    const impostor = Keypair.random();
+
+    // Fetch single-use nonce.
+    const nonceRes = await fetch(`${baseUrl}/api/nonce`);
+    assert.equal(nonceRes.status, 200);
+    const { nonce } = (await nonceRes.json()) as { nonce: string };
+    assert.ok(nonce.length >= 32);
+
+    const message = buildVerifyMessage('1', nonce);
+
+    // 1. Wrong signer signature MUST fail with 401 before scoring.
+    const badSigRes = await fetch(`${baseUrl}/api/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         questId: '1',
-        player: 'NOT_A_STELLAR_ADDRESS',
+        player: player.publicKey(),
         answers: ['B', 'A'],
+        nonce,
+        signature: signSep43(impostor, message),
       }),
     });
-    assert.equal(badRes.status, 400);
+    assert.equal(badSigRes.status, 401);
+    assert.equal(submitCount, 0);
+
+    // 2. Valid SEP-0043 player signature succeeds.
+    const okRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        questId: '1',
+        player: player.publicKey(),
+        answers: ['B', 'A'],
+        nonce,
+        signature: signSep43(player, message),
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = (await okRes.json()) as { score: number; passed: boolean };
+    assert.equal(okBody.score, 100);
+    assert.equal(okBody.passed, true);
+    assert.deepEqual(captured, {
+      questId: 1n,
+      player: player.publicKey(),
+      score: 100,
+    });
+    assert.equal(submitCount, 1);
+
+    // 3. Replaying the same nonce MUST fail with 401.
+    const replayRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        questId: '1',
+        player: player.publicKey(),
+        answers: ['B', 'A'],
+        nonce,
+        signature: signSep43(player, message),
+      }),
+    });
+    assert.equal(replayRes.status, 401);
+    assert.equal(submitCount, 1);
+
+    // 4. Expired nonce (> 5 minutes) MUST fail with 401.
+    const expiredNonceRes = await fetch(`${baseUrl}/api/nonce`);
+    const { nonce: expiredNonce } = (await expiredNonceRes.json()) as {
+      nonce: string;
+    };
+    currentNow += NONCE_TTL_MS + 1;
+    const expiredMsg = buildVerifyMessage('1', expiredNonce);
+    const expiredRes = await fetch(`${baseUrl}/api/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        questId: '1',
+        player: player.publicKey(),
+        answers: ['B', 'A'],
+        nonce: expiredNonce,
+        signature: signSep43(player, expiredMsg),
+      }),
+    });
+    assert.equal(expiredRes.status, 401);
+    assert.equal(submitCount, 1);
   } finally {
+    store.close();
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve())),
     );

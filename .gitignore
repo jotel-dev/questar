@@ -7,3 +7,6 @@ target/
 .stellar/
 dist/
 test_snapshots/
+*.db
+*.db-wal
+*.db-shm
