@@ -70,3 +70,15 @@ Executed end-to-end on Stellar Testnet against deployed contract `CDDSGRKHZQAZPY
 | 1 | `create_quest` | App (`questar-bindings` `Client`, Sponsor `GCGY3TEQA646WW7PEBO5Z2CDT5JSWTGIKTZMKSKBXUWUTZW5PLIPYJ64`) | [`83f4b88d9b854f35ec6b512eb1046ffa7a394e67dee2ea7c983ad5eeeba3f350`](https://stellar.expert/explorer/testnet/tx/83f4b88d9b854f35ec6b512eb1046ffa7a394e67dee2ea7c983ad5eeeba3f350) | Sponsor created Quest #2 (2 max winners, `10000000` stroops / 1 XLM per pass, threshold 70) via generated TS bindings with the verifier's runtime-salted SHA-256 commitment. |
 | 2 | `submit_result` | Verifier service (`POST /api/verify`, Verifier `GBDTLL4OTFQCDQ3IETZXXRHVCJA73AAMN6NQ2LGJENOY4YJ3SCLBXYLC`) | [`51d0558ea33d3c049665d2fb9c99e5b78f76af9816ee938d58e05bccf018f9cd`](https://stellar.expert/explorer/testnet/tx/51d0558ea33d3c049665d2fb9c99e5b78f76af9816ee938d58e05bccf018f9cd) | Verifier validated the player's SEP-53 signature over `"questar:verify:2:<nonce>"`, consumed the single-use nonce in SQLite, scored 10/10 (`100`), and submitted `submit_result` on-chain. |
 | 3 | `claim` | App (`questar-bindings` `Client`, Player `GD3AAYDS4OKTU4JK4NWVLUKCHAHLZPBA7XLEL467BWB6Y3YG2OYGZUDB`) | [`e2ecb3a4b25135bb908e21ff76666c9b80d13a6fdf57dd22b4bc369da790fff1`](https://stellar.expert/explorer/testnet/tx/e2ecb3a4b25135bb908e21ff76666c9b80d13a6fdf57dd22b4bc369da790fff1) | Player claimed `10000000` stroops (1 XLM) on-chain via generated TS bindings; final state verified `winners_reserved: 1`, `winners_claimed: 1`, `remaining_pool: "10000000"`, `unclaimed_owed: "0"`. |
+
+## Live Demo Quest (14-Day Judge Pool)
+
+Created via `scripts/seed-demo-quest.ps1` from `verifier/data/demo-quest.seed.json` (10 Stellar Protocol 30 questions, runtime-generated salt stored only in the gitignored SQLite database) so judges can play and claim on Stellar Testnet.
+
+- **Quest #3**: `"Stellar Protocol 30 & Soroban Mastery (10 Questions)"`
+- **Commitment (`sha256(answers || runtime_salt)`)**: `6b8da2fb3259f050de33b6be1188242c5141ef2faf15e30b7c7c3857cddf4c96`
+- **Pool & Terms**: `20` max winners × `10000000` stroops (`1 XLM` per pass) = `200000000` stroops (`20 XLM`), `pass_threshold = 70%`, `deadline = 1798563353` (+14 days)
+
+| # | Step | Signer Alias | Transaction Hash | What It Proves |
+| --- | --- | --- | --- | --- |
+| 1 | `create_quest` | `sponsor` | [`06c23ba2761f9a4ce48409d903d15c7a5826660f8e32eb3141a493f04637066e`](https://stellar.expert/explorer/testnet/tx/06c23ba2761f9a4ce48409d903d15c7a5826660f8e32eb3141a493f04637066e) | Funded live 14-day Quest #3 with `200000000` stroops (20 XLM) for 20 winners (1 XLM each), bound to `verifier` (`GDBCUYB523KWTXNDEJICTVSQAM672S6QJM43SDLARBK3WB5CPTGQSOSQ`) and runtime-salted SHA-256 commitment. |
