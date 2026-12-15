@@ -14,6 +14,7 @@ import {
 } from '../lib/crypto';
 import { formatQuestarError } from '../lib/errors';
 import {
+  STELLAR_TESTNET_CONFIG,
   formatTokenAmount,
   isValidAccountAddress,
   isValidContractAddress,
@@ -62,7 +63,7 @@ export function CreateQuestPage({
   const [passThresholdInput, setPassThresholdInput] = useState('50');
   const [deadlineMinutesInput, setDeadlineMinutesInput] = useState('60');
   const [verifierAddress, setVerifierAddress] = useState(
-    DEFAULT_VERIFIER_ADDRESS,
+    client.isMock ? DEFAULT_VERIFIER_ADDRESS : '',
   );
   const [questions, setQuestions] = useState<DraftQuestion[]>(INITIAL_QUESTIONS);
   const [salt, setSalt] = useState(() => generateRandomSalt(12));
@@ -73,14 +74,43 @@ export function CreateQuestPage({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [createdTxHash, setCreatedTxHash] = useState<string | null>(null);
 
+  const availableTokens = client.isMock
+    ? DEMO_TOKENS
+    : [
+        {
+          symbol: 'XLM',
+          label: 'Testnet Native XLM (SAC)',
+          decimals: 7,
+          address: STELLAR_TESTNET_CONFIG.nativeXlmSacId,
+        },
+      ];
+
   const isCustomToken = selectedTokenIdx === 'custom';
   const selectedPreset =
-    DEMO_TOKENS[Number(selectedTokenIdx)] ?? DEMO_TOKENS[0];
+    availableTokens[Number(selectedTokenIdx)] ?? availableTokens[0];
   const tokenAddress = isCustomToken
     ? customTokenAddress.trim()
     : selectedPreset.address;
   const tokenSymbol = isCustomToken ? 'TOKEN' : selectedPreset.symbol;
   const tokenDecimals = isCustomToken ? 7 : selectedPreset.decimals;
+
+  // In live Testnet mode, pre-fill the verifier public key from `/verifier` `/health`.
+  useEffect(() => {
+    if (client.isMock || verifierAddress) return;
+    let cancelled = false;
+    const base = STELLAR_TESTNET_CONFIG.verifierUrl.replace(/\/+$/, '');
+    void fetch(`${base}/health`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { verifierPublicKey?: string | null } | null) => {
+        if (!cancelled && data?.verifierPublicKey) {
+          setVerifierAddress(data.verifierPublicKey);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [client.isMock, verifierAddress]);
 
   const answerKeyArray = questions.map((q) => q.correct);
   const canonicalAnswers = answerKeyArray.join(',');
@@ -311,7 +341,7 @@ export function CreateQuestPage({
               value={selectedTokenIdx}
               onChange={(e) => setSelectedTokenIdx(e.target.value)}
             >
-              {DEMO_TOKENS.map((t, idx) => (
+              {availableTokens.map((t, idx) => (
                 <option key={t.address} value={String(idx)}>
                   {t.label}
                 </option>
@@ -491,24 +521,37 @@ export function CreateQuestPage({
         </div>
 
         <div className="grid-2">
-          <div className="field">
-            <label htmlFor="commit-salt">Commitment Salt (keep private until reveal)</label>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <input
-                id="commit-salt"
-                className="mono"
-                value={salt}
-                onChange={(e) => setSalt(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setSalt(generateRandomSalt(12))}
-              >
-                New Salt
-              </button>
+          {client.isMock ? (
+            <div className="field">
+              <label htmlFor="commit-salt">
+                Commitment Salt (keep private until reveal)
+              </label>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  id="commit-salt"
+                  className="mono"
+                  value={salt}
+                  onChange={(e) => setSalt(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setSalt(generateRandomSalt(12))}
+                >
+                  New Salt
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="stat-box">
+              <div className="stat-label">Server-Side Salt &amp; Commitment</div>
+              <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
+                On submit, the verifier generates a random salt server-side,
+                stores it in SQLite, and returns only the SHA-256 commitment for
+                your wallet to sign.
+              </div>
+            </div>
+          )}
 
           <div className="stat-box">
             <div className="stat-label">Required Sponsor Deposit</div>
@@ -523,14 +566,16 @@ export function CreateQuestPage({
           </div>
         </div>
 
-        <div className="commit-preview">
-          <div className="stat-label">
-            Browser-Computed On-Chain Commitment — sha256(&quot;{canonicalAnswers}&quot; || salt)
+        {client.isMock && (
+          <div className="commit-preview">
+            <div className="stat-label">
+              Browser-Computed On-Chain Commitment — sha256(&quot;{canonicalAnswers}&quot; || salt)
+            </div>
+            <div className="mono" style={{ color: 'var(--cyan)' }}>
+              {commitHex || 'Computing…'}
+            </div>
           </div>
-          <div className="mono" style={{ color: 'var(--cyan)' }}>
-            {commitHex || 'Computing…'}
-          </div>
-        </div>
+        )}
 
         <div className="actions-row">
           <button

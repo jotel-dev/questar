@@ -7,7 +7,7 @@ import {
 } from 'questar-bindings';
 import type { QuestarClient } from './client';
 import { errorNameFromCode, QuestarContractError } from './errors';
-import { STELLAR_TESTNET_CONFIG, TESTNET_NATIVE_XLM_SAC_ID } from './stellar';
+import { STELLAR_TESTNET_CONFIG } from './stellar';
 import type {
   AnswerReveal,
   ClaimParams,
@@ -439,7 +439,7 @@ export class RealQuestarClient implements QuestarClient {
 
       if (!this.metadata.has(id)) {
         const tokenSymbol =
-          q.token === TESTNET_NATIVE_XLM_SAC_ID ? 'XLM' : 'TOKEN';
+          q.token === STELLAR_TESTNET_CONFIG.nativeXlmSacId ? 'XLM' : 'TOKEN';
         this.metadata.set(id, {
           questId: id,
           title: `Quest #${id.toString()}`,

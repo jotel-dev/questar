@@ -11,7 +11,8 @@ export const TESTNET_NATIVE_XLM_SAC_ID =
   'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 
 export const STELLAR_TESTNET_CONFIG = {
-  useMock: import.meta.env.VITE_USE_MOCK !== 'false',
+  // Mock mode is strictly development-only; production builds always use the live contract.
+  useMock: !import.meta.env.PROD && import.meta.env.VITE_USE_MOCK !== 'false',
   networkName: 'Testnet',
   networkPassphrase:
     import.meta.env.VITE_STELLAR_NETWORK_PASSPHRASE || Networks.TESTNET,
@@ -20,6 +21,8 @@ export const STELLAR_TESTNET_CONFIG = {
     'https://soroban-testnet.stellar.org',
   contractId: import.meta.env.VITE_QUESTAR_CONTRACT_ID || TESTNET_CONTRACT_ID,
   verifierUrl: import.meta.env.VITE_VERIFIER_URL || 'http://localhost:8787',
+  nativeXlmSacId:
+    import.meta.env.VITE_NATIVE_XLM_SAC_ID || TESTNET_NATIVE_XLM_SAC_ID,
 } as const;
 
 export function txExplorerUrl(txHash: string): string {

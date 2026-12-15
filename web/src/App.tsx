@@ -2,10 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DEMO_WALLETS } from './data/sampleQuests';
 import type { QuestarClient } from './lib/client';
 import { formatQuestarError } from './lib/errors';
-import {
-  createSeededMockClient,
-  type MockQuestarClient,
-} from './lib/mockClient';
+import type { MockQuestarClient } from './lib/mockClient';
 import { RealQuestarClient } from './lib/realClient';
 import {
   STELLAR_TESTNET_CONFIG,
@@ -63,7 +60,8 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     if (useMock) {
-      void createSeededMockClient().then(async (seeded) => {
+      void import('./lib/mockClient').then(async ({ createSeededMockClient }) => {
+        const seeded = await createSeededMockClient();
         if (cancelled) return;
         setClient(seeded);
         await refresh(seeded);
