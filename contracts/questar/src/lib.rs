@@ -36,6 +36,9 @@ pub mod events;
 mod storage;
 pub mod types;
 
+#[cfg(test)]
+mod test;
+
 use soroban_sdk::{contract, contractimpl, token, Address, Bytes, BytesN, Env};
 
 use crate::errors::Error;
