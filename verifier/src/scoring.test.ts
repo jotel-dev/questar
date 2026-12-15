@@ -468,3 +468,64 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
     );
   }
 });
+
+test('Rate limiting throttles excess API calls while exempting /health and enforcing CORS', async () => {
+  let currentNow = 1_700_000_000_000;
+  const store = new SqliteVerifierStore(':memory:');
+  const app = createVerifierApp({
+    store,
+    corsOrigin: 'https://questar.example.com, http://localhost:5173',
+    rateLimitWindowMs: 60_000,
+    rateLimitMax: 2,
+    nowMs: () => currentNow,
+    chainConfig: {
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+      networkPassphrase: Networks.TESTNET,
+      contractId: 'CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2',
+      verifierSecretKey: '',
+      dryRun: true,
+    },
+  });
+
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Allowed origin receives Access-Control-Allow-Origin header; disallowed origin does not.
+    const allowedRes = await fetch(`${baseUrl}/health`, {
+      headers: { Origin: 'https://questar.example.com' },
+    });
+    assert.equal(allowedRes.status, 200);
+    assert.equal(
+      allowedRes.headers.get('access-control-allow-origin'),
+      'https://questar.example.com',
+    );
+
+    const blockedRes = await fetch(`${baseUrl}/health`, {
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(blockedRes.status, 200);
+    assert.equal(blockedRes.headers.get('access-control-allow-origin'), null);
+
+    // First two /api/nonce calls succeed; third is rate-limited with 429.
+    assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
+    const limited = await fetch(`${baseUrl}/api/nonce`);
+    assert.equal(limited.status, 429);
+
+    // /health remains exempt even while API is throttled.
+    assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
+
+    // After the window advances, requests succeed again.
+    currentNow += 60_001;
+    assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
+  } finally {
+    store.close();
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});

@@ -4,6 +4,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import { StrKey } from '@stellar/stellar-sdk';
 import { buildVerifyMessage, verifyPlayerSignature } from './auth.js';
 import { SqliteVerifierStore, type TriviaQuestion } from './db.js';
+import { createRateLimiter } from './rateLimit.js';
 import { encodeCanonicalAnswers, scoreAnswers } from './scoring.js';
 import { seedDemoQuest } from './seed.js';
 import {
@@ -23,6 +24,8 @@ export interface VerifierAppOptions {
   dbPath?: string;
   chainConfig?: VerifierChainConfig;
   corsOrigin?: string;
+  rateLimitWindowMs?: number;
+  rateLimitMax?: number;
   nowMs?: () => number;
   submitter?: (
     input: SubmitResultInput,
@@ -32,6 +35,13 @@ export interface VerifierAppOptions {
     input: RevealOnChainInput,
     config: VerifierChainConfig,
   ) => Promise<ChainTxReceipt>;
+}
+
+function parseAllowedOrigins(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter((entry) => entry.length > 0);
 }
 
 function isValidQuestion(value: unknown): value is TriviaQuestion {
@@ -63,13 +73,43 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
   const submitter = options.submitter ?? submitResultOnChain;
   const revealer = options.revealer ?? revealOnChain;
   const nowMs = options.nowMs ?? (() => Date.now());
+  const allowedOrigins = parseAllowedOrigins(
+    options.corsOrigin ?? process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  );
+  const rateLimitWindowMs =
+    options.rateLimitWindowMs ??
+    Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000);
+  const rateLimitMax =
+    options.rateLimitMax ?? Number(process.env.RATE_LIMIT_MAX || 60);
+
+  app.set('trust proxy', 1);
 
   app.use(
     cors({
-      origin:
-        options.corsOrigin ??
-        process.env.CORS_ORIGIN ??
-        'http://localhost:5173',
+      origin: (requestOrigin, callback) => {
+        // Allow non-browser / same-origin requests with no Origin header.
+        if (!requestOrigin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = requestOrigin.replace(/\/+$/, '');
+        if (
+          allowedOrigins.includes('*') ||
+          allowedOrigins.includes(normalized)
+        ) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
+    }),
+  );
+  app.use(
+    createRateLimiter({
+      windowMs: rateLimitWindowMs,
+      maxRequests: rateLimitMax,
+      nowMs,
+      skipPaths: ['/health'],
     }),
   );
   app.use(express.json({ limit: '64kb' }));

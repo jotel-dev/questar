@@ -1,0 +1,40 @@
+# Render Blueprint for Questar Verifier (Stellar Testnet)
+# Persistent disk is REQUIRED so SQLite retains runtime-generated quest salts,
+# answer keys, and consumed single-use nonces across restarts and redeploys.
+services:
+  - type: web
+    name: questar-verifier
+    runtime: node
+    plan: starter
+    healthCheckPath: /health
+    buildCommand: >-
+      cd packages/questar-bindings && npm ci && npm run build &&
+      cd ../../verifier && npm ci && npm run build
+    startCommand: cd verifier && npm start
+    disk:
+      name: questar-verifier-sqlite
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8787"
+      - key: VERIFIER_DB_PATH
+        value: /var/data/questar-verifier.db
+      - key: STELLAR_RPC_URL
+        value: https://soroban-testnet.stellar.org
+      - key: STELLAR_NETWORK_PASSPHRASE
+        value: "Test SDF Network ; September 2015"
+      - key: QUESTAR_CONTRACT_ID
+        value: CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2
+      - key: DRY_RUN
+        value: "false"
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: RATE_LIMIT_MAX
+        value: "60"
+      - key: CORS_ORIGIN
+        sync: false
+      - key: VERIFIER_SECRET_KEY
+        sync: false
