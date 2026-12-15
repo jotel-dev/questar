@@ -33,7 +33,7 @@ Soroban RPC preflight simulation rejects failing calls before ledger submission;
 2. **`submit_result` signed by non-verifier `sponsor`** (exit code `1`):
    - Command: `stellar contract invoke --id questar --source-account sponsor --network testnet --send=yes -- submit_result --quest_id 1 --player sponsor --score 100`
    - Observed error: `error: Missing signing key for account GDBCUYB523KWTXNDEJICTVSQAM672S6QJM43SDLARBK3WB5CPTGQSOSQ`
-   - Proves `quest.verifier.require_auth()` forces authorization from `verifier` and rejects calls signed only by a non-verifier (`sponsor`).
+   - The CLI refused to sign for the verifier address, showing the contract requires verifier authorization; contract-level rejection is covered by the unit test `test_auth_failure_submit_result_non_verifier`.
 
 ## Final On-Chain State (`get_quest(1)`)
 
@@ -56,3 +56,17 @@ Soroban RPC preflight simulation rejects failing calls before ledger submission;
   "winners_reserved": 1
 }
 ```
+
+## App flow
+
+Executed end-to-end on Stellar Testnet against deployed contract `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2` using the generated TypeScript bindings (`packages/questar-bindings`, `@stellar/stellar-sdk@17.4.0`), the Express `/verifier` service (`POST /api/quests/seed-demo`, `POST /api/quests/:draftId/bind`, `GET /api/quests/:id/questions`, `GET /api/nonce`, `POST /api/verify`), and the 10-question Stellar Protocol 30 demo quest from `verifier/data/demo-quest.seed.json` (with a runtime-generated random salt stored only in the gitignored SQLite database).
+
+- **Quest #2**: `"Stellar Protocol 30 & Soroban Mastery (10 Questions)"`
+- **Commitment (`sha256(answers || runtime_salt)`)**: `dba04af1203af00f83faf1b85a4b1e02089b74e57dac31859bee04b51337b4d7`
+- **Demo quest integrity note**: The 10 demo quest questions and answers are checked into `verifier/data/demo-quest.seed.json` so judges can run the project reproducibly, while the commitment salt is generated at runtime and stored only in the gitignored SQLite database. For the demo quest, the integrity guarantee comes from the on-chain commit-reveal (`sha256(answers || salt) == answer_commit`), not from secrecy of the seed file.
+
+| # | Step | Flow / Signer | Transaction Hash | What It Proves |
+| --- | --- | --- | --- | --- |
+| 1 | `create_quest` | App (`questar-bindings` `Client`, Sponsor `GCGY3TEQA646WW7PEBO5Z2CDT5JSWTGIKTZMKSKBXUWUTZW5PLIPYJ64`) | [`83f4b88d9b854f35ec6b512eb1046ffa7a394e67dee2ea7c983ad5eeeba3f350`](https://stellar.expert/explorer/testnet/tx/83f4b88d9b854f35ec6b512eb1046ffa7a394e67dee2ea7c983ad5eeeba3f350) | Sponsor created Quest #2 (2 max winners, `10000000` stroops / 1 XLM per pass, threshold 70) via generated TS bindings with the verifier's runtime-salted SHA-256 commitment. |
+| 2 | `submit_result` | Verifier service (`POST /api/verify`, Verifier `GBDTLL4OTFQCDQ3IETZXXRHVCJA73AAMN6NQ2LGJENOY4YJ3SCLBXYLC`) | [`51d0558ea33d3c049665d2fb9c99e5b78f76af9816ee938d58e05bccf018f9cd`](https://stellar.expert/explorer/testnet/tx/51d0558ea33d3c049665d2fb9c99e5b78f76af9816ee938d58e05bccf018f9cd) | Verifier validated the player's SEP-53 signature over `"questar:verify:2:<nonce>"`, consumed the single-use nonce in SQLite, scored 10/10 (`100`), and submitted `submit_result` on-chain. |
+| 3 | `claim` | App (`questar-bindings` `Client`, Player `GD3AAYDS4OKTU4JK4NWVLUKCHAHLZPBA7XLEL467BWB6Y3YG2OYGZUDB`) | [`e2ecb3a4b25135bb908e21ff76666c9b80d13a6fdf57dd22b4bc369da790fff1`](https://stellar.expert/explorer/testnet/tx/e2ecb3a4b25135bb908e21ff76666c9b80d13a6fdf57dd22b4bc369da790fff1) | Player claimed `10000000` stroops (1 XLM) on-chain via generated TS bindings; final state verified `winners_reserved: 1`, `winners_claimed: 1`, `remaining_pool: "10000000"`, `unclaimed_owed: "0"`. |

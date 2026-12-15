@@ -31,3 +31,7 @@ All deployments are **Stellar Testnet only** (`Test SDF Network ; September 2015
 - **Contract (Stellar.Expert)**: https://stellar.expert/explorer/testnet/contract/CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2
 - **Deploy Transaction**: https://stellar.expert/explorer/testnet/tx/373284ee635155fc17e49ba52a3d0e279366355abcfaa5c3a12abc45b84b3619
 - **WASM Upload Transaction**: https://stellar.expert/explorer/testnet/tx/19e820abf762514f141d41f2e77bb3564fbf9bbbe58de0f0c0308b9facc4ba62
+
+## Demo Quest Integrity Note
+
+The 10-question Stellar Protocol 30 demo quest is seeded from `verifier/data/demo-quest.seed.json` so judges can run the project reproducibly, while the commitment salt is generated at runtime and stored only in the gitignored SQLite database (`verifier/data/questar-verifier.db`). For the demo quest, the integrity guarantee comes from the on-chain commit-reveal (`sha256(answers || salt) == answer_commit`), not from secrecy of the seed file.
