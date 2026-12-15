@@ -29,7 +29,7 @@ pub enum Error {
     SubmissionNotFound = 10,
     /// The player's score did not meet the quest's `pass_threshold`.
     ScoreBelowThreshold = 11,
-    /// All winner reward slots for this quest have already been claimed.
+    /// All winner reward slots for this quest have already been reserved or claimed.
     MaxWinnersReached = 12,
     /// The player has already claimed their reward for this quest.
     AlreadyClaimed = 13,
@@ -41,6 +41,6 @@ pub enum Error {
     AlreadyReclaimed = 16,
     /// There are no uncommitted funds left in the quest's remaining pool.
     NothingToReclaim = 17,
-    /// Contract token balance does not equal remaining pools plus unclaimed owed rewards.
+    /// Contract token balance fell below liabilities or a transfer delta did not match expected amount.
     InvariantViolation = 18,
 }

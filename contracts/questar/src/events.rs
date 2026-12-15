@@ -29,6 +29,7 @@ pub struct ResultSubmitted {
     pub player: Address,
     pub score: u32,
     pub passed: bool,
+    pub reserved: bool,
 }
 
 /// Emitted when a passing player claims their fixed quest reward.

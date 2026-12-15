@@ -5,7 +5,9 @@ extern crate std;
 use std::vec::Vec;
 
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
-use soroban_sdk::{token, Address, Bytes, BytesN, Env, Event as _, IntoVal};
+use soroban_sdk::{
+    contract, contractimpl, token, Address, Bytes, BytesN, Env, Event as _, IntoVal,
+};
 
 use crate::errors::Error;
 use crate::events::{
@@ -147,7 +149,7 @@ fn test_create_quest_funds_contract_and_emits_event() {
     assert_eq!(quest.deadline, deadline);
     assert_eq!(quest.verifier, f.verifier);
     assert_eq!(quest.winners_claimed, 0);
-    assert_eq!(quest.passing_unclaimed, 0);
+    assert_eq!(quest.winners_reserved, 0);
     assert_eq!(quest.remaining_pool, 1_000);
     assert_eq!(quest.unclaimed_owed, 0);
     assert!(!quest.revealed);
@@ -265,6 +267,7 @@ fn test_submit_result_records_scores_and_reserves_owed_rewards() {
         player: p1.clone(),
         score: 85,
         passed: true,
+        reserved: true,
     }
     .to_xdr(&f.env, &f.contract_id);
     assert!(submit_events.events().contains(&pass_event));
@@ -272,18 +275,23 @@ fn test_submit_result_records_scores_and_reserves_owed_rewards() {
     let q = f.client.get_quest(&quest_id).unwrap();
     assert_eq!(q.remaining_pool, 500);
     assert_eq!(q.unclaimed_owed, 500);
-    assert_eq!(q.passing_unclaimed, 1);
+    assert_eq!(q.winners_reserved, 1);
 
     let sub1 = f.client.get_submission(&quest_id, &p1).unwrap();
     assert_eq!(sub1.score, 85);
+    assert!(sub1.reserved);
     assert!(!sub1.claimed);
 
-    // Failing score leaves pool split untouched.
+    // Failing score leaves pool split untouched and is not reserved.
     f.client.submit_result(&quest_id, &p2, &69);
     let q = f.client.get_quest(&quest_id).unwrap();
     assert_eq!(q.remaining_pool, 500);
     assert_eq!(q.unclaimed_owed, 500);
-    assert_eq!(q.passing_unclaimed, 1);
+    assert_eq!(q.winners_reserved, 1);
+    let sub2 = f.client.get_submission(&quest_id, &p2).unwrap();
+    assert_eq!(sub2.score, 69);
+    assert!(!sub2.reserved);
+    assert!(!sub2.claimed);
 
     // Duplicate submission is rejected.
     assert_eq!(
@@ -339,6 +347,7 @@ fn test_claim_pays_passing_player_and_enforces_max_winners() {
     let p_unsubmitted = Address::generate(&f.env);
 
     // 3 players pass for 2 winner slots, plus 1 failing player.
+    // FCFS reservation grants winner slots to p1 and p2; p3 is recorded without reservation.
     f.client.submit_result(&quest_id, &p1, &70); // exact threshold passes
     f.client.submit_result(&quest_id, &p2, &95);
     f.client.submit_result(&quest_id, &p3, &100);
@@ -347,10 +356,10 @@ fn test_claim_pays_passing_player_and_enforces_max_winners() {
     let q = f.client.get_quest(&quest_id).unwrap();
     assert_eq!(q.remaining_pool, 0);
     assert_eq!(q.unclaimed_owed, 600);
-    assert_eq!(q.passing_unclaimed, 3);
+    assert_eq!(q.winners_reserved, 2);
     f.assert_invariant();
 
-    // Failing and unsubmitted players cannot claim.
+    // Failing, unsubmitted, and unreserved players cannot claim.
     assert_eq!(
         f.client.try_claim(&quest_id, &p_fail),
         Err(Ok(Error::ScoreBelowThreshold))
@@ -359,31 +368,110 @@ fn test_claim_pays_passing_player_and_enforces_max_winners() {
         f.client.try_claim(&quest_id, &p_unsubmitted),
         Err(Ok(Error::SubmissionNotFound))
     );
+    assert_eq!(
+        f.client.try_claim(&quest_id, &p3),
+        Err(Ok(Error::MaxWinnersReached))
+    );
 
-    // Claim out of submission order: p3 then p1 succeed.
-    assert_eq!(f.client.claim(&quest_id, &p3), 300);
+    // Reserved winners can claim in any order: p2 then p1 succeed.
+    assert_eq!(f.client.claim(&quest_id, &p2), 300);
     let claim_events = f.env.events().all();
     let claimed_event = RewardClaimed {
         quest_id,
-        player: p3.clone(),
+        player: p2.clone(),
         amount: 300,
     }
     .to_xdr(&f.env, &f.contract_id);
     assert!(claim_events.events().contains(&claimed_event));
-    assert_eq!(f.token_client.balance(&p3), 300);
+    assert_eq!(f.token_client.balance(&p2), 300);
     f.assert_invariant();
 
     assert_eq!(f.client.claim(&quest_id, &p1), 300);
     assert_eq!(f.token_client.balance(&p1), 300);
     f.assert_invariant();
 
-    // Third passing player hits max_winners cap.
+    // Unreserved passing player still fails with MaxWinnersReached.
     assert_eq!(
-        f.client.try_claim(&quest_id, &p2),
+        f.client.try_claim(&quest_id, &p3),
         Err(Ok(Error::MaxWinnersReached))
     );
-    assert_eq!(f.token_client.balance(&p2), 0);
+    assert_eq!(f.token_client.balance(&p3), 0);
     assert_eq!(f.token_client.balance(&f.contract_id), 0);
+    f.assert_invariant();
+}
+
+#[test]
+fn test_oversubscription_fcfs_reservation() {
+    let f = TestFixture::new();
+    let (quest_id, _, _) = f.create_default_quest(300, 2);
+    let deadline = f.client.get_quest(&quest_id).unwrap().deadline;
+
+    let p1 = Address::generate(&f.env);
+    let p2 = Address::generate(&f.env);
+    let p3 = Address::generate(&f.env);
+    let p4 = Address::generate(&f.env);
+
+    // First two passers reserve the two winner slots.
+    f.client.submit_result(&quest_id, &p1, &75);
+    f.client.submit_result(&quest_id, &p2, &80);
+
+    // Third and fourth passers are recorded on-chain, but NOT reserved.
+    f.client.submit_result(&quest_id, &p3, &100);
+    let p3_events = f.env.events().all();
+    let expected_p3_event = ResultSubmitted {
+        quest_id,
+        player: p3.clone(),
+        score: 100,
+        passed: true,
+        reserved: false,
+    }
+    .to_xdr(&f.env, &f.contract_id);
+    assert!(p3_events.events().contains(&expected_p3_event));
+
+    f.client.submit_result(&quest_id, &p4, &90);
+
+    let sub1 = f.client.get_submission(&quest_id, &p1).unwrap();
+    let sub2 = f.client.get_submission(&quest_id, &p2).unwrap();
+    let sub3 = f.client.get_submission(&quest_id, &p3).unwrap();
+    let sub4 = f.client.get_submission(&quest_id, &p4).unwrap();
+    assert!(sub1.reserved && sub2.reserved);
+    assert_eq!(sub3.score, 100);
+    assert!(!sub3.reserved && !sub3.claimed);
+    assert_eq!(sub4.score, 90);
+    assert!(!sub4.reserved && !sub4.claimed);
+
+    let q = f.client.get_quest(&quest_id).unwrap();
+    assert_eq!(q.winners_reserved, 2);
+    assert_eq!(q.winners_claimed, 0);
+    assert_eq!(q.remaining_pool, 0);
+    assert_eq!(q.unclaimed_owed, 600);
+    f.assert_invariant();
+
+    // Extra passing players cannot claim even before reserved winners claim.
+    assert_eq!(
+        f.client.try_claim(&quest_id, &p3),
+        Err(Ok(Error::MaxWinnersReached))
+    );
+    assert_eq!(
+        f.client.try_claim(&quest_id, &p4),
+        Err(Ok(Error::MaxWinnersReached))
+    );
+
+    // Reserved winners claim their guaranteed rewards.
+    assert_eq!(f.client.claim(&quest_id, &p1), 300);
+    assert_eq!(f.client.claim(&quest_id, &p2), 300);
+    assert_eq!(f.token_client.balance(&p1), 300);
+    assert_eq!(f.token_client.balance(&p2), 300);
+    assert_eq!(f.token_client.balance(&p3), 0);
+    assert_eq!(f.token_client.balance(&p4), 0);
+    assert_eq!(f.token_client.balance(&f.contract_id), 0);
+
+    // After deadline, reclaim sees no uncommitted pool left.
+    f.env.ledger().with_mut(|li| li.timestamp = deadline + 1);
+    assert_eq!(
+        f.client.try_reclaim(&quest_id),
+        Err(Ok(Error::NothingToReclaim))
+    );
     f.assert_invariant();
 }
 
@@ -730,18 +818,123 @@ fn test_invariant_across_multiple_quests_and_tokens() {
     assert_eq!(token_b_client.balance(&f.contract_id), 1_000);
 }
 
+/// Minimal fee-on-transfer mock token used to verify `create_quest` rejects
+/// tokens that deliver less than the requested transfer amount.
+#[contract]
+struct FeeOnTransferToken;
+
+#[contractimpl]
+impl FeeOnTransferToken {
+    pub fn mint(env: Env, to: Address, amount: i128) {
+        let cur: i128 = env.storage().persistent().get(&to).unwrap_or(0);
+        env.storage().persistent().set(&to, &(cur + amount));
+    }
+
+    pub fn balance(env: Env, id: Address) -> i128 {
+        env.storage().persistent().get(&id).unwrap_or(0)
+    }
+
+    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        from.require_auth();
+        let from_bal: i128 = env.storage().persistent().get(&from).unwrap_or(0);
+        assert!(from_bal >= amount, "insufficient balance");
+        let to_bal: i128 = env.storage().persistent().get(&to).unwrap_or(0);
+        // Skim a 1-unit fee so recipient receives `amount - 1`.
+        let delivered = amount - 1;
+        env.storage().persistent().set(&from, &(from_bal - amount));
+        env.storage().persistent().set(&to, &(to_bal + delivered));
+    }
+}
+
+#[test]
+fn test_create_quest_rejects_fee_on_transfer_token() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let contract_id = env.register(QuestarContract, ());
+    let client = QuestarContractClient::new(&env, &contract_id);
+
+    let fee_token_id = env.register(FeeOnTransferToken, ());
+    let fee_token_client = FeeOnTransferTokenClient::new(&env, &fee_token_id);
+
+    let sponsor = Address::generate(&env);
+    let verifier = Address::generate(&env);
+    fee_token_client.mint(&sponsor, &10_000);
+
+    let commit = compute_commit(
+        &env,
+        &Bytes::from_slice(&env, b"A,B"),
+        &Bytes::from_slice(&env, b"salt"),
+    );
+
+    assert_eq!(
+        client.try_create_quest(
+            &sponsor,
+            &fee_token_id,
+            &100,
+            &3,
+            &50,
+            &commit,
+            &2_000,
+            &verifier,
+        ),
+        Err(Ok(Error::InvariantViolation))
+    );
+    assert_eq!(client.quest_count(), 0);
+}
+
 #[test]
 fn test_invariant_violation_detected_on_unexpected_balance_drift() {
     let f = TestFixture::new();
-    let (quest_id, _, _) = f.create_default_quest(100, 2);
-    let player = Address::generate(&f.env);
+    let (quest_id, answers, salt) = f.create_default_quest(100, 2); // pool = 200
+    let deadline = f.client.get_quest(&quest_id).unwrap().deadline;
+    let p1 = Address::generate(&f.env);
+    let donor = Address::generate(&f.env);
+    let drain = Address::generate(&f.env);
 
-    // Simulate an external unsolicited mint directly to the contract address.
-    f.token_admin.mint(&f.contract_id, &1);
+    // 1. An unsolicited direct token transfer (donation) to the contract must NOT break any call.
+    f.token_admin.mint(&donor, &50);
+    f.token_client.transfer(&donor, &f.contract_id, &50);
+    assert_eq!(f.token_client.balance(&f.contract_id), 250);
 
-    // The contract detects balance != total_remaining_pools + total_unclaimed_owed.
+    // submit_result, claim, reveal, reclaim, and creating another quest must all keep working.
+    f.client.submit_result(&quest_id, &p1, &90);
+    assert_eq!(f.client.claim(&quest_id, &p1), 100);
+
+    f.env.ledger().with_mut(|li| li.timestamp = deadline + 1);
+    f.client.reveal(&quest_id, &answers, &salt);
+    assert_eq!(f.client.reclaim(&quest_id), 100); // only sweeps q1 remaining_pool, never donated tokens
+    assert_eq!(f.token_client.balance(&f.contract_id), 50); // donated surplus remains intact
+
+    // Creating a new quest while donated surplus is present succeeds (delta == 300).
+    let (quest_id_2, _, _) = f.create_default_quest(150, 2); // pool = 300, future deadline
+    assert_eq!(f.token_client.balance(&f.contract_id), 350); // 300 (q2) + 50 (donated)
+
+    // 2. An actual accounting shortfall (balance < remaining_pools + unclaimed_owed) MUST fail.
+    // Submit one passing player on quest_id_2 (rem=150, owed=150, total liabilities=300).
+    let p2 = Address::generate(&f.env);
+    let p3 = Address::generate(&f.env);
+    f.client.submit_result(&quest_id_2, &p2, &90);
+
+    // Drain the 50 donated surplus plus 1 unit of accounted liability -> 299 < 300.
+    f.token_client.transfer(&f.contract_id, &drain, &51);
+    assert_eq!(f.token_client.balance(&f.contract_id), 299);
+
+    // submit_result, claim, and reclaim must all reject with InvariantViolation.
     assert_eq!(
-        f.client.try_submit_result(&quest_id, &player, &90),
+        f.client.try_submit_result(&quest_id_2, &p3, &90),
+        Err(Ok(Error::InvariantViolation))
+    );
+    assert_eq!(
+        f.client.try_claim(&quest_id_2, &p2),
+        Err(Ok(Error::InvariantViolation))
+    );
+
+    let deadline_2 = f.client.get_quest(&quest_id_2).unwrap().deadline;
+    f.env.ledger().with_mut(|li| li.timestamp = deadline_2 + 1);
+    assert_eq!(
+        f.client.try_reclaim(&quest_id_2),
         Err(Ok(Error::InvariantViolation))
     );
 }
@@ -821,6 +1014,7 @@ fn test_property_balance_invariant_randomized_traces() {
 
         let mut quests: Vec<ShadowQuest> = Vec::new();
         let mut total_funded_per_token = [0_i128; 2];
+        let mut total_donated_per_token = [0_i128; 2];
         let mut total_claimed_per_token = [0_i128; 2];
         let mut total_reclaimed_per_token = [0_i128; 2];
 
@@ -828,7 +1022,7 @@ fn test_property_balance_invariant_randomized_traces() {
             let op = if quests.is_empty() {
                 0
             } else {
-                rng.gen_range(10)
+                rng.gen_range(11)
             };
 
             match op {
@@ -910,10 +1104,17 @@ fn test_property_balance_invariant_randomized_traces() {
                         total_reclaimed_per_token[quests[q_idx].token_idx] += amount;
                     }
                 }
-                // 9: advance ledger timestamp (10% weight)
-                _ => {
+                // 9: advance ledger timestamp
+                9 => {
                     let delta = rng.gen_range(300) + 1;
                     env.ledger().with_mut(|li| li.timestamp += delta);
+                }
+                // 10: unsolicited direct token donation to the contract
+                _ => {
+                    let token_idx = rng.gen_range(2) as usize;
+                    let donation = rng.gen_range(25) as i128 + 1;
+                    token_admins[token_idx].mint(&contract_id, &donation);
+                    total_donated_per_token[token_idx] += donation;
                 }
             }
 
@@ -925,7 +1126,14 @@ fn test_property_balance_invariant_randomized_traces() {
                 let q = client.get_quest(&sq.id).unwrap();
                 assert!(q.remaining_pool >= 0);
                 assert!(q.unclaimed_owed >= 0);
-                assert!(q.winners_claimed <= q.max_winners);
+                assert!(q.winners_claimed <= q.winners_reserved);
+                assert!(q.winners_reserved <= q.max_winners);
+                assert_eq!(
+                    q.unclaimed_owed,
+                    i128::from(q.winners_reserved - q.winners_claimed) * q.reward_per_pass,
+                    "unclaimed_owed mismatch on seed={seed}, step={step}, quest={}",
+                    sq.id
+                );
                 assert_eq!(
                     q.remaining_pool + q.unclaimed_owed + sq.total_paid_out + sq.total_reclaimed,
                     sq.total_funded,
@@ -948,13 +1156,19 @@ fn test_property_balance_invariant_randomized_traces() {
                     acc.total_unclaimed_owed, sum_owed_per_token[t],
                     "unclaimed_owed aggregate mismatch on seed={seed}, step={step}, token={t}"
                 );
-                assert_eq!(
-                    bal,
-                    acc.total_remaining_pools + acc.total_unclaimed_owed,
-                    "balance invariant violated on seed={seed}, step={step}, token={t}"
+                assert!(
+                    bal >= acc.total_remaining_pools + acc.total_unclaimed_owed,
+                    "solvency invariant violated on seed={seed}, step={step}, token={t}"
                 );
                 assert_eq!(
-                    total_funded_per_token[t],
+                    bal,
+                    acc.total_remaining_pools
+                        + acc.total_unclaimed_owed
+                        + total_donated_per_token[t],
+                    "exact balance + donations mismatch on seed={seed}, step={step}, token={t}"
+                );
+                assert_eq!(
+                    total_funded_per_token[t] + total_donated_per_token[t],
                     bal + total_claimed_per_token[t] + total_reclaimed_per_token[t],
                     "global token conservation violated on seed={seed}, step={step}, token={t}"
                 );

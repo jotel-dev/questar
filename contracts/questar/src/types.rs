@@ -42,8 +42,8 @@ pub struct Quest {
     pub verifier: Address,
     /// Number of players who have claimed rewards so far.
     pub winners_claimed: u32,
-    /// Number of players with passing scores who have not yet claimed.
-    pub passing_unclaimed: u32,
+    /// Number of passing players who earned a reserved winner slot (capped at `max_winners`).
+    pub winners_reserved: u32,
     /// Uncommitted prize pool funds not yet reserved for passing players or reclaimed.
     pub remaining_pool: i128,
     /// Funds reserved for passing players who have not yet claimed their rewards.
@@ -60,6 +60,8 @@ pub struct Quest {
 pub struct Submission {
     /// Score posted by the quest's verifier.
     pub score: u32,
+    /// Whether this player earned a reserved winner slot at submission time.
+    pub reserved: bool,
     /// Whether this player has already claimed their reward.
     pub claimed: bool,
 }
@@ -76,8 +78,8 @@ pub struct AnswerReveal {
 
 /// Aggregate per-token liabilities tracked across all quests.
 ///
-/// The contract enforces the invariant:
-/// `token.balance(contract) == total_remaining_pools + total_unclaimed_owed`.
+/// The contract enforces the donation-safe invariant:
+/// `token.balance(contract) >= total_remaining_pools + total_unclaimed_owed`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TokenAccounting {

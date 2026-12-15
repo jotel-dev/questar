@@ -5,28 +5,30 @@
 //!
 //! ## Lifecycle
 //! 1. **Create** ([`QuestarContract::create_quest`]): A sponsor deposits
-//!    `reward_per_pass * max_winners` tokens into the contract and commits to
-//!    `sha256(answers || salt)`.
+//!    `reward_per_pass * max_winners` tokens into the contract (verifying the
+//!    exact received balance delta to reject fee-on-transfer tokens) and commits
+//!    to `sha256(answers || salt)`.
 //! 2. **Verify** ([`QuestarContract::submit_result`]): Before `deadline`, the
 //!    authorized verifier submits each player's score at most once. Passing scores
-//!    reserve a reward from `remaining_pool` into `unclaimed_owed` up to
-//!    `max_winners` total slots.
-//! 3. **Claim** ([`QuestarContract::claim`]): Any player with
-//!    `score >= pass_threshold` claims their fixed `reward_per_pass` while
-//!    `winners_claimed < max_winners`. Reserved rewards remain claimable even
-//!    after the deadline and after sponsor reclaim.
+//!    reserve a reward from `remaining_pool` into `unclaimed_owed` on a
+//!    first-come-first-served basis while `winners_reserved < max_winners`. Extra
+//!    passing submissions are recorded without a reservation.
+//! 3. **Claim** ([`QuestarContract::claim`]): Players with a passing, reserved
+//!    submission claim their fixed `reward_per_pass`. Reserved rewards remain
+//!    claimable even after the deadline and after sponsor reclaim.
 //! 4. **Reveal** ([`QuestarContract::reveal`]): At or after `deadline`, anyone
 //!    holding `(answers, salt)` may reveal the answer key on-chain; the contract
 //!    verifies `sha256(answers || salt) == answer_commit` before storing it.
 //! 5. **Reclaim** ([`QuestarContract::reclaim`]): At or after `deadline`, the
 //!    sponsor recovers uncommitted `remaining_pool` tokens without affecting
-//!    rewards already owed to passing players.
+//!    rewards already owed to reserved winners.
 //!
 //! ## Accounting Invariant
-//! For every token managed by the contract, every state-mutating entrypoint enforces:
+//! For every token managed by the contract, every state-mutating entrypoint enforces
+//! the donation-safe solvency invariant:
 //!
 //! ```text
-//! token.balance(contract) == sum(quest.remaining_pool) + sum(quest.unclaimed_owed)
+//! token.balance(contract) >= sum(quest.remaining_pool) + sum(quest.unclaimed_owed)
 //! ```
 
 #![no_std]
@@ -51,9 +53,11 @@ use crate::types::{AnswerReveal, Quest, Submission, TokenAccounting};
 #[contract]
 pub struct QuestarContract;
 
-/// Verifies the core balance accounting invariant for `token`.
+/// Verifies the donation-safe solvency invariant for `token`.
 ///
-/// Ensures `token.balance(contract) == total_remaining_pools + total_unclaimed_owed`.
+/// Ensures `token.balance(contract) >= total_remaining_pools + total_unclaimed_owed`
+/// so unsolicited direct token transfers cannot DoS the contract while any true
+/// accounting shortfall is still rejected.
 fn enforce_balance_invariant(
     env: &Env,
     token: &Address,
@@ -64,7 +68,7 @@ fn enforce_balance_invariant(
         .checked_add(accounting.total_unclaimed_owed)
         .ok_or(Error::ArithmeticOverflow)?;
     let actual = token::Client::new(env, token).balance(&env.current_contract_address());
-    if actual != expected {
+    if actual < expected {
         return Err(Error::InvariantViolation);
     }
     Ok(())
@@ -129,7 +133,7 @@ impl QuestarContract {
             deadline,
             verifier: verifier.clone(),
             winners_claimed: 0,
-            passing_unclaimed: 0,
+            winners_reserved: 0,
             remaining_pool: total_pool,
             unclaimed_owed: 0,
             revealed: false,
@@ -145,8 +149,18 @@ impl QuestarContract {
         storage::set_quest(&env, &quest);
         storage::set_token_accounting(&env, &token, &accounting);
 
+        let contract_addr = env.current_contract_address();
         let token_client = token::Client::new(&env, &token);
-        token_client.transfer(&sponsor, env.current_contract_address(), &total_pool);
+        let balance_before = token_client.balance(&contract_addr);
+        token_client.transfer(&sponsor, &contract_addr, &total_pool);
+        let balance_after = token_client.balance(&contract_addr);
+
+        let received = balance_after
+            .checked_sub(balance_before)
+            .ok_or(Error::ArithmeticOverflow)?;
+        if received != total_pool {
+            return Err(Error::InvariantViolation);
+        }
 
         enforce_balance_invariant(&env, &token, &accounting)?;
 
@@ -170,10 +184,11 @@ impl QuestarContract {
     /// Records a player's verified trivia score for `quest_id`.
     ///
     /// May be called at most once per `(quest_id, player)` strictly before
-    /// `quest.deadline`. When `score >= quest.pass_threshold` and uncommitted
-    /// pool capacity remains, one `reward_per_pass` is moved from
-    /// `remaining_pool` into `unclaimed_owed` so the winner cannot be deprived
-    /// by a later sponsor `reclaim`.
+    /// `quest.deadline`. When `score >= quest.pass_threshold` and
+    /// `quest.winners_reserved < quest.max_winners`, one `reward_per_pass` is
+    /// reserved from `remaining_pool` into `unclaimed_owed` for this player.
+    /// Extra passing submissions after `max_winners` slots are reserved are
+    /// recorded on-chain with `reserved = false` and cannot claim.
     ///
     /// # Authorization
     /// Requires `quest.verifier` authorization.
@@ -199,43 +214,41 @@ impl QuestarContract {
         }
 
         let passed = score >= quest.pass_threshold;
+        let reserved = passed && quest.winners_reserved < quest.max_winners;
         let submission = Submission {
             score,
+            reserved,
             claimed: false,
         };
         storage::set_submission(&env, quest_id, &player, &submission);
 
         let mut accounting = storage::get_token_accounting(&env, &quest.token);
 
-        if passed {
-            quest.passing_unclaimed = quest
-                .passing_unclaimed
+        if reserved {
+            quest.winners_reserved = quest
+                .winners_reserved
                 .checked_add(1)
                 .ok_or(Error::ArithmeticOverflow)?;
+            quest.remaining_pool = quest
+                .remaining_pool
+                .checked_sub(quest.reward_per_pass)
+                .ok_or(Error::ArithmeticOverflow)?;
+            quest.unclaimed_owed = quest
+                .unclaimed_owed
+                .checked_add(quest.reward_per_pass)
+                .ok_or(Error::ArithmeticOverflow)?;
 
-            if quest.remaining_pool >= quest.reward_per_pass {
-                quest.remaining_pool = quest
-                    .remaining_pool
-                    .checked_sub(quest.reward_per_pass)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                quest.unclaimed_owed = quest
-                    .unclaimed_owed
-                    .checked_add(quest.reward_per_pass)
-                    .ok_or(Error::ArithmeticOverflow)?;
-
-                accounting.total_remaining_pools = accounting
-                    .total_remaining_pools
-                    .checked_sub(quest.reward_per_pass)
-                    .ok_or(Error::ArithmeticOverflow)?;
-                accounting.total_unclaimed_owed = accounting
-                    .total_unclaimed_owed
-                    .checked_add(quest.reward_per_pass)
-                    .ok_or(Error::ArithmeticOverflow)?;
-
-                storage::set_token_accounting(&env, &quest.token, &accounting);
-            }
+            accounting.total_remaining_pools = accounting
+                .total_remaining_pools
+                .checked_sub(quest.reward_per_pass)
+                .ok_or(Error::ArithmeticOverflow)?;
+            accounting.total_unclaimed_owed = accounting
+                .total_unclaimed_owed
+                .checked_add(quest.reward_per_pass)
+                .ok_or(Error::ArithmeticOverflow)?;
 
             storage::set_quest(&env, &quest);
+            storage::set_token_accounting(&env, &quest.token, &accounting);
         }
 
         enforce_balance_invariant(&env, &quest.token, &accounting)?;
@@ -245,18 +258,19 @@ impl QuestarContract {
             player,
             score,
             passed,
+            reserved,
         }
         .publish(&env);
 
         Ok(())
     }
 
-    /// Pays the fixed quest reward to a passing `player`.
+    /// Pays the fixed quest reward to a passing, reserved `player`.
     ///
-    /// Requires `submission.score >= quest.pass_threshold` and
-    /// `quest.winners_claimed < quest.max_winners`. Players who passed before
-    /// the deadline may claim either before or after the deadline (even after
-    /// the sponsor reclaims uncommitted funds).
+    /// Requires `submission.score >= quest.pass_threshold`, `submission.reserved`,
+    /// and `quest.winners_claimed < quest.max_winners`. Reserved winners may claim
+    /// either before or after the deadline (even after the sponsor reclaims
+    /// uncommitted funds).
     ///
     /// # Authorization
     /// Requires `player` authorization.
@@ -266,7 +280,7 @@ impl QuestarContract {
     /// - [`Error::SubmissionNotFound`] if no score was submitted for `player`.
     /// - [`Error::AlreadyClaimed`] if `player` has already claimed.
     /// - [`Error::ScoreBelowThreshold`] if `submission.score < quest.pass_threshold`.
-    /// - [`Error::MaxWinnersReached`] if `quest.winners_claimed >= quest.max_winners`.
+    /// - [`Error::MaxWinnersReached`] if the player was not reserved or `winners_claimed >= max_winners`.
     pub fn claim(env: Env, quest_id: u64, player: Address) -> Result<i128, Error> {
         player.require_auth();
 
@@ -280,7 +294,7 @@ impl QuestarContract {
         if submission.score < quest.pass_threshold {
             return Err(Error::ScoreBelowThreshold);
         }
-        if quest.winners_claimed >= quest.max_winners {
+        if !submission.reserved || quest.winners_claimed >= quest.max_winners {
             return Err(Error::MaxWinnersReached);
         }
         if quest.unclaimed_owed < quest.reward_per_pass {
@@ -293,10 +307,6 @@ impl QuestarContract {
         quest.winners_claimed = quest
             .winners_claimed
             .checked_add(1)
-            .ok_or(Error::ArithmeticOverflow)?;
-        quest.passing_unclaimed = quest
-            .passing_unclaimed
-            .checked_sub(1)
             .ok_or(Error::ArithmeticOverflow)?;
         quest.unclaimed_owed = quest
             .unclaimed_owed
