@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TxLink } from '../components/TxLink';
 import {
   bytesEqual,
   bytesToHex,
@@ -46,8 +47,10 @@ export function RevealPage({
   const [storedReveal, setStoredReveal] = useState<AnswerReveal | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
   const [revealSuccess, setRevealSuccess] = useState<string | null>(null);
+  const [revealTxHash, setRevealTxHash] = useState<string | null>(null);
   const [reclaimError, setReclaimError] = useState<string | null>(null);
   const [reclaimSuccess, setReclaimSuccess] = useState<string | null>(null);
+  const [reclaimTxHash, setReclaimTxHash] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -113,17 +116,41 @@ export function RevealPage({
     if (!activeQuest) return;
     setRevealError(null);
     setRevealSuccess(null);
+    setRevealTxHash(null);
     setBusy(true);
     try {
-      await client.reveal({
+      const { txHash } = await client.reveal({
         questId: activeQuest.id,
         answers: utf8ToBytes(answersInput),
         salt: utf8ToBytes(saltInput),
       });
       const rev = await client.getReveal(activeQuest.id);
       setStoredReveal(rev);
+      setRevealTxHash(txHash);
       setRevealSuccess(
         'Answer key verified against on-chain SHA-256 commitment and stored permanently.',
+      );
+      onMutated();
+    } catch (err) {
+      setRevealError(formatQuestarError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifierReveal() {
+    if (!activeQuest || !client.revealViaVerifier) return;
+    setRevealError(null);
+    setRevealSuccess(null);
+    setRevealTxHash(null);
+    setBusy(true);
+    try {
+      const { txHash } = await client.revealViaVerifier(activeQuest.id);
+      const rev = await client.getReveal(activeQuest.id).catch(() => null);
+      setStoredReveal(rev);
+      setRevealTxHash(txHash);
+      setRevealSuccess(
+        'Verifier revealed and verified the answer key on-chain.',
       );
       onMutated();
     } catch (err) {
@@ -137,12 +164,14 @@ export function RevealPage({
     if (!activeQuest) return;
     setReclaimError(null);
     setReclaimSuccess(null);
+    setReclaimTxHash(null);
     setBusy(true);
     try {
-      const recovered = await client.reclaim({
+      const { amount: recovered, txHash } = await client.reclaim({
         questId: activeQuest.id,
         sponsor: activeWallet,
       });
+      setReclaimTxHash(txHash);
       setReclaimSuccess(
         `Recovered ${formatTokenAmount(recovered, decimals, symbol)} in uncommitted funds back to ${shortenAddress(activeWallet)}.`,
       );
@@ -204,7 +233,10 @@ export function RevealPage({
 
           {revealError && <div className="alert alert-error">{revealError}</div>}
           {revealSuccess && (
-            <div className="alert alert-success">{revealSuccess}</div>
+            <div className="alert alert-success">
+              {revealSuccess}
+              <TxLink txHash={revealTxHash} label="Reveal Tx" />
+            </div>
           )}
 
           {storedReveal ? (
@@ -280,6 +312,16 @@ export function RevealPage({
                     Fill Demo Key
                   </button>
                 )}
+                {!client.isMock && client.revealViaVerifier && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={handleVerifierReveal}
+                  >
+                    Reveal via Verifier
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -336,7 +378,10 @@ export function RevealPage({
 
           {reclaimError && <div className="alert alert-error">{reclaimError}</div>}
           {reclaimSuccess && (
-            <div className="alert alert-success">{reclaimSuccess}</div>
+            <div className="alert alert-success">
+              {reclaimSuccess}
+              <TxLink txHash={reclaimTxHash} label="Reclaim Tx" />
+            </div>
           )}
 
           <div className="actions-row">

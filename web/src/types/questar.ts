@@ -103,4 +103,30 @@ export interface VerifySubmissionResult {
   score: number;
   passed: boolean;
   reserved: boolean;
+  txHash: string | null;
+}
+
+export interface CreateQuestResult {
+  questId: bigint;
+  txHash: string | null;
+}
+
+export interface ClaimResult {
+  payout: bigint;
+  txHash: string | null;
+}
+
+export interface RevealResult {
+  txHash: string | null;
+}
+
+export interface ReclaimResult {
+  amount: bigint;
+  txHash: string | null;
+}
+
+export interface ServerQuestDraftResult {
+  draftId: string;
+  answerCommitHex: string;
+  questionCount: number;
 }

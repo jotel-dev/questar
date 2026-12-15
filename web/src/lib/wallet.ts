@@ -31,8 +31,23 @@ export async function disconnectStellarWallet(): Promise<void> {
 }
 
 /**
+ * Signs a Soroban transaction XDR with the connected Stellar wallet.
+ */
+export async function signTransactionWithWallet(
+  xdr: string,
+  opts?: { networkPassphrase?: string; address?: string },
+): Promise<{ signedTxXdr: string; signerAddress?: string }> {
+  initWalletKit();
+  return StellarWalletsKit.signTransaction(xdr, {
+    address: opts?.address,
+    networkPassphrase:
+      opts?.networkPassphrase ?? STELLAR_TESTNET_CONFIG.networkPassphrase,
+  });
+}
+
+/**
  * Signs the verifier challenge `"questar:verify:<quest_id>:<nonce>"` using the
- * connected Stellar wallet (SEP-0043).
+ * connected Stellar wallet (SEP-53).
  */
 export async function signChallengeWithWallet(
   message: string,

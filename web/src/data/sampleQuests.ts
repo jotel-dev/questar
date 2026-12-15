@@ -1,4 +1,5 @@
 import {
+  TESTNET_NATIVE_XLM_SAC_ID,
   makeDemoAccountAddress,
   makeDemoContractAddress,
 } from '../lib/stellar';
@@ -13,13 +14,13 @@ export interface DemoWallet {
 export const DEMO_TOKENS = [
   {
     symbol: 'XLM',
-    label: 'Testnet XLM (SAC)',
+    label: 'Testnet Native XLM (SAC)',
     decimals: 7,
-    address: makeDemoContractAddress(1),
+    address: TESTNET_NATIVE_XLM_SAC_ID,
   },
   {
     symbol: 'USDC',
-    label: 'Testnet USDC (SAC)',
+    label: 'Demo USDC (Mock SAC)',
     decimals: 7,
     address: makeDemoContractAddress(2),
   },
@@ -73,16 +74,16 @@ export interface SeedQuestSpec {
 
 export const SEED_QUESTS: SeedQuestSpec[] = [
   {
-    title: 'Soroban Protocol 30 Fundamentals',
+    title: 'Stellar Protocol 30 & Soroban Mastery (10 Questions)',
     description:
-      'Test your knowledge of Stellar smart contracts, authorization, storage TTLs, and Soroban token standards.',
+      'Test your knowledge of Soroban, SDF, XLM, ledger close time, trustlines, SEP-53 message signing, and Stellar Protocol 30 (Bell) features.',
     tokenSymbol: 'XLM',
     tokenAddress: DEMO_TOKENS[0].address,
     tokenDecimals: 7,
     rewardPerPass: 250_000_000n, // 25 XLM
-    maxWinners: 2,
-    passThreshold: 75,
-    deadlineOffsetSeconds: 7_200, // 2 hours in the future
+    maxWinners: 3,
+    passThreshold: 70,
+    deadlineOffsetSeconds: 7_200,
     questions: [
       {
         id: 'q1',
@@ -97,88 +98,99 @@ export const SEED_QUESTS: SeedQuestSpec[] = [
       },
       {
         id: 'q2',
-        prompt:
-          'How does Soroban enforce caller authorization inside a contract function?',
+        prompt: 'What is the Stellar Development Foundation (SDF)?',
         options: [
-          'A: Reading msg.sender from a global variable',
-          'B: Calling address.require_auth() on each authorizing Address',
-          'C: Checking tx.origin against an allowlist',
-          'D: Verifying raw ECDSA signatures manually on every call',
+          'A: A non-profit organization that supports the development and growth of the Stellar network',
+          'B: A centralized mining pool that produces every Stellar ledger',
+          'C: A commercial custodian bank that holds all user XLM',
+          'D: A layer-2 rollup operator built on Ethereum',
         ],
       },
       {
         id: 'q3',
         prompt:
-          'Which macro replaces the deprecated env.events().publish() API in soroban-sdk 30?',
+          "What is the smallest indivisible unit of Stellar's native asset XLM?",
         options: [
-          'A: #[contractlog]',
-          'B: #[sorobanevent]',
-          'C: #[contractevent]',
-          'D: #[emit_event]',
+          'A: 1 wei (10^-18 XLM)',
+          'B: 1 satoshi (10^-8 XLM)',
+          'C: 1 stroop (10^-7 XLM)',
+          'D: 1 lamport (10^-9 XLM)',
         ],
       },
       {
         id: 'q4',
         prompt:
-          'What prevents a sponsor reclaim() from draining rewards already earned by passing players in Questar?',
+          'Approximately how fast does a ledger close with deterministic finality on Stellar?',
         options: [
-          'A: Passing scores reserve rewards in unclaimed_owed, leaving only uncommitted remaining_pool reclaimable',
-          'B: Reclaim is permanently disabled once any player submits',
-          'C: Players must stake collateral to lock the pool',
-          'D: Funds are held in an off-chain custodian wallet',
+          'A: Every 10 minutes',
+          'B: Roughly every 5 to 6 seconds',
+          'C: Every 24 hours',
+          'D: Every 60 seconds with probabilistic confirmation',
+        ],
+      },
+      {
+        id: 'q5',
+        prompt:
+          'Why must a classic Stellar account establish a trustline before receiving a non-native asset?',
+        options: [
+          'A: To explicitly opt in to holding that specific issued asset and prevent unsolicited asset spam',
+          'B: To stake collateral with validators before submitting any transaction',
+          'C: To convert XLM into an ERC-20 wrapped token',
+          'D: To disable multi-signature support on the account',
+        ],
+      },
+      {
+        id: 'q6',
+        prompt:
+          'What domain-separating UTF-8 prefix does SEP-53 prepend before hashing an arbitrary message for Ed25519 signing?',
+        options: [
+          'A: "Ethereum Signed Message:\\n"',
+          'B: "Soroban Auth Entry:\\n"',
+          'C: "SEP-10 Challenge:\\n"',
+          'D: "Stellar Signed Message:\\n"',
+        ],
+      },
+      {
+        id: 'q7',
+        prompt:
+          'In Stellar Protocol 30 (CAP-0084), what StrKey prefix identifies a muxed Soroban contract address carrying a 64-bit ID?',
+        options: ['A: G', 'B: M', 'C: W', 'D: S'],
+      },
+      {
+        id: 'q8',
+        prompt:
+          'Which NIST post-quantum signature algorithm did Stellar Protocol 30 (CAP-0087) add as native Soroban host functions?',
+        options: [
+          'A: RSA-4096',
+          'B: ML-DSA (Module-Lattice-Based Digital Signature Algorithm)',
+          'C: Secp256k1',
+          'D: BLS12-381',
+        ],
+      },
+      {
+        id: 'q9',
+        prompt:
+          'What timestamp upgrade did CAP-0088 introduce in Stellar Protocol 30 for ledger close times?',
+        options: [
+          'A: Millisecond-resolution ledger close timestamps',
+          'B: Removal of timestamps from ledger headers',
+          'C: 1-hour epoch buckets instead of per-ledger times',
+          'D: Client-supplied block timestamps',
+        ],
+      },
+      {
+        id: 'q10',
+        prompt:
+          'How does a Soroban contract enforce authorization from a caller such as a sponsor or player?',
+        options: [
+          'A: Reading tx.origin from a global register',
+          'B: Checking a hardcoded admin password string',
+          'C: Calling address.require_auth() on the authorizing Address',
+          'D: Relying on HTTP Basic Auth headers',
         ],
       },
     ],
-    answerKey: ['B', 'B', 'C', 'A'],
+    answerKey: ['B', 'A', 'C', 'B', 'A', 'D', 'C', 'B', 'A', 'C'],
     salt: 'full-orbit-soroban-p30-salt',
-  },
-  {
-    title: 'Stellar Consensus & SAC Deep Dive',
-    description:
-      'Explore Federated Byzantine Agreement, Stellar Asset Contracts, and commit-reveal fairness.',
-    tokenSymbol: 'USDC',
-    tokenAddress: DEMO_TOKENS[1].address,
-    tokenDecimals: 7,
-    rewardPerPass: 100_000_000n, // 10 USDC
-    maxWinners: 3,
-    passThreshold: 67,
-    deadlineOffsetSeconds: 300, // short window for testing deadline/reveal/reclaim
-    questions: [
-      {
-        id: 's1',
-        prompt:
-          'What consensus mechanism secures the Stellar network?',
-        options: [
-          'A: Proof of Work (Nakamoto)',
-          'B: Delegated Proof of Stake',
-          'C: Stellar Consensus Protocol (Federated Byzantine Agreement)',
-          'D: Proof of Authority with a single sequencer',
-        ],
-      },
-      {
-        id: 's2',
-        prompt:
-          'What does a Stellar Asset Contract (SAC) allow classic Stellar assets to do?',
-        options: [
-          'A: Be wrapped and interacted with natively by Soroban smart contracts',
-          'B: Bypass ledger fees permanently',
-          'C: Execute arbitrary off-chain HTTP requests',
-          'D: Mint unlimited supply without an issuer',
-        ],
-      },
-      {
-        id: 's3',
-        prompt:
-          'How does Questar prove the answer key was not altered after players submitted?',
-        options: [
-          'A: Publishing plaintext answers on-chain before the quiz starts',
-          'B: Checking sha256(answers || salt) == answer_commit on reveal() after the deadline',
-          'C: Requiring every player to co-sign the answer key',
-          'D: Relying on off-chain screenshots',
-        ],
-      },
-    ],
-    answerKey: ['C', 'A', 'B'],
-    salt: 'full-orbit-sac-reveal-salt',
   },
 ];

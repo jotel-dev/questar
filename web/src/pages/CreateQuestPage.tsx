@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
+import { TxLink } from '../components/TxLink';
 import {
   DEFAULT_VERIFIER_ADDRESS,
   DEMO_TOKENS,
 } from '../data/sampleQuests';
+import type { QuestarClient } from '../lib/client';
 import {
   bytesToHex,
   computeAnswerCommit,
   encodeAnswerKey,
   generateRandomSalt,
+  hexToBytes,
 } from '../lib/crypto';
 import { formatQuestarError } from '../lib/errors';
-import type { QuestarClient } from '../lib/client';
 import {
   formatTokenAmount,
   isValidAccountAddress,
@@ -69,6 +71,7 @@ export function CreateQuestPage({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [createdTxHash, setCreatedTxHash] = useState<string | null>(null);
 
   const isCustomToken = selectedTokenIdx === 'custom';
   const selectedPreset =
@@ -197,25 +200,48 @@ export function CreateQuestPage({
     }
 
     setSubmitting(true);
+    setCreatedTxHash(null);
     try {
       const deadline =
         client.getNow() + BigInt(Math.round(deadlineMinutes * 60));
-      const questId = await client.createQuest({
+
+      const formattedQuestions: TriviaQuestion[] = questions.map((q, idx) => ({
+        id: `q-${idx + 1}`,
+        prompt: q.prompt.trim(),
+        options: q.options,
+      }));
+
+      let activeCommitBytes = commitBytes;
+      let serverDraftId: string | null = null;
+
+      // In live Testnet mode, create salt & commitment server-side via POST /api/quests
+      // so the secret salt never lives in the browser.
+      if (!client.isMock && client.createServerQuestDraft) {
+        const draft = await client.createServerQuestDraft({
+          title: title.trim(),
+          description: description.trim(),
+          questions: formattedQuestions,
+          answerKey: answerKeyArray,
+          passThreshold: threshold,
+        });
+        serverDraftId = draft.draftId;
+        activeCommitBytes = hexToBytes(draft.answerCommitHex);
+      }
+
+      const { questId, txHash } = await client.createQuest({
         sponsor: activeWallet,
         token: tokenAddress,
         rewardPerPass: parsedReward,
         maxWinners: parsedMaxWinners,
         passThreshold: threshold,
-        answerCommit: commitBytes,
+        answerCommit: activeCommitBytes,
         deadline,
         verifier: verifierAddress.trim(),
       });
 
-      const formattedQuestions: TriviaQuestion[] = questions.map((q, idx) => ({
-        id: `q-${questId.toString()}-${idx + 1}`,
-        prompt: q.prompt.trim(),
-        options: q.options,
-      }));
+      if (serverDraftId && client.bindServerQuestDraft) {
+        await client.bindServerQuestDraft(serverDraftId, questId);
+      }
 
       client.setQuestMetadata({
         questId,
@@ -224,10 +250,11 @@ export function CreateQuestPage({
         tokenSymbol,
         tokenDecimals,
         questions: formattedQuestions,
-        localAnswerKey: answerKeyArray,
-        localSalt: salt,
+        localAnswerKey: client.isMock ? answerKeyArray : undefined,
+        localSalt: client.isMock ? salt : undefined,
       });
 
+      setCreatedTxHash(txHash);
       setSuccessMsg(
         `Quest #${questId.toString()} funded with ${formatTokenAmount(
           parsedReward * BigInt(parsedMaxWinners),
@@ -258,7 +285,12 @@ export function CreateQuestPage({
 
       <form className="card" onSubmit={handleSubmit}>
         {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-        {successMsg && <div className="alert alert-success">{successMsg}</div>}
+        {successMsg && (
+          <div className="alert alert-success">
+            {successMsg}
+            <TxLink txHash={createdTxHash} label="Create Quest Tx" />
+          </div>
+        )}
 
         <div className="grid-2">
           <div className="field">

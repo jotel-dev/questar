@@ -7,7 +7,11 @@ import {
   type MockQuestarClient,
 } from './lib/mockClient';
 import { RealQuestarClient } from './lib/realClient';
-import { STELLAR_TESTNET_CONFIG, shortenAddress } from './lib/stellar';
+import {
+  STELLAR_TESTNET_CONFIG,
+  contractExplorerUrl,
+  shortenAddress,
+} from './lib/stellar';
 import {
   connectStellarWallet,
   disconnectStellarWallet,
@@ -208,7 +212,16 @@ export function App() {
             <>
               <div className="wallet-controls">
                 <span className="badge badge-active">
-                  Testnet Wallet Kit (Freighter &amp; more)
+                  Testnet Contract{' '}
+                  <a
+                    href={contractExplorerUrl(STELLAR_TESTNET_CONFIG.contractId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mono"
+                    style={{ color: 'inherit', textDecoration: 'underline' }}
+                  >
+                    {shortenAddress(STELLAR_TESTNET_CONFIG.contractId, 5, 4)} ↗
+                  </a>
                 </span>
                 {activeWallet ? (
                   <span className="mono">{shortenAddress(activeWallet, 7, 6)}</span>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TxLink } from '../components/TxLink';
 import { formatQuestarError } from '../lib/errors';
 import type { QuestarClient } from '../lib/client';
 import { formatTokenAmount, shortenAddress } from '../lib/stellar';
@@ -49,6 +50,7 @@ export function ClaimPage({
   const [claiming, setClaiming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [claimTxHash, setClaimTxHash] = useState<string | null>(null);
 
   useEffect(() => {
     setErrorMsg(null);
@@ -86,14 +88,16 @@ export function ClaimPage({
     if (!activeQuest) return;
     setErrorMsg(null);
     setSuccessMsg(null);
+    setClaimTxHash(null);
     setClaiming(true);
     try {
-      const payout = await client.claim({
+      const { payout, txHash } = await client.claim({
         questId: activeQuest.id,
         player: activeWallet,
       });
       const updated = await client.getSubmission(activeQuest.id, activeWallet);
       setSubmission(updated);
+      setClaimTxHash(txHash);
       setSuccessMsg(
         `Claimed ${formatTokenAmount(payout, decimals, symbol)} to ${shortenAddress(activeWallet)}.`,
       );
@@ -182,7 +186,12 @@ export function ClaimPage({
         </div>
 
         {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-        {successMsg && <div className="alert alert-success">{successMsg}</div>}
+        {successMsg && (
+          <div className="alert alert-success">
+            {successMsg}
+            <TxLink txHash={claimTxHash} label="Claim Tx" />
+          </div>
+        )}
 
         {status === 'reserved' && (
           <div className="alert alert-success">

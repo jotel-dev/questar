@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
-    "@stellar/stellar-sdk": "^14.0.0",
+    "@stellar/stellar-sdk": "17.4.0",
+    "buffer": "6.0.3",
+    "questar-bindings": "file:../packages/questar-bindings",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -8,11 +8,15 @@ import type { QuestarClient } from './client';
 import type {
   AnswerReveal,
   ClaimParams,
+  ClaimResult,
   CreateQuestParams,
+  CreateQuestResult,
   Quest,
   QuestMetadata,
   ReclaimParams,
+  ReclaimResult,
   RevealParams,
+  RevealResult,
   Submission,
   SubmitResultParams,
   TokenAccounting,
@@ -138,6 +142,7 @@ export class MockQuestarClient implements QuestarClient {
       score,
       passed: score >= quest.passThreshold,
       reserved: sub?.reserved ?? false,
+      txHash: null,
     };
   }
 
@@ -153,7 +158,7 @@ export class MockQuestarClient implements QuestarClient {
     }
   }
 
-  async createQuest(params: CreateQuestParams): Promise<bigint> {
+  async createQuest(params: CreateQuestParams): Promise<CreateQuestResult> {
     if (params.rewardPerPass <= 0n) {
       throw new QuestarContractError('InvalidReward');
     }
@@ -228,10 +233,12 @@ export class MockQuestarClient implements QuestarClient {
     this.accounting.set(params.token, nextAcc);
     this.assertSolvencyInvariant(params.token);
 
-    return questId;
+    return { questId, txHash: null };
   }
 
-  async submitResult(params: SubmitResultParams): Promise<void> {
+  async submitResult(
+    params: SubmitResultParams,
+  ): Promise<{ txHash: string | null }> {
     const quest = this.quests.get(params.questId);
     if (!quest) {
       throw new QuestarContractError('QuestNotFound');
@@ -275,9 +282,10 @@ export class MockQuestarClient implements QuestarClient {
     }
 
     this.assertSolvencyInvariant(quest.token);
+    return { txHash: null };
   }
 
-  async claim(params: ClaimParams): Promise<bigint> {
+  async claim(params: ClaimParams): Promise<ClaimResult> {
     const quest = this.quests.get(params.questId);
     if (!quest) {
       throw new QuestarContractError('QuestNotFound');
@@ -329,10 +337,10 @@ export class MockQuestarClient implements QuestarClient {
     );
 
     this.assertSolvencyInvariant(quest.token);
-    return payout;
+    return { payout, txHash: null };
   }
 
-  async reveal(params: RevealParams): Promise<void> {
+  async reveal(params: RevealParams): Promise<RevealResult> {
     const quest = this.quests.get(params.questId);
     if (!quest) {
       throw new QuestarContractError('QuestNotFound');
@@ -354,9 +362,10 @@ export class MockQuestarClient implements QuestarClient {
       answers: new Uint8Array(params.answers),
       salt: new Uint8Array(params.salt),
     });
+    return { txHash: null };
   }
 
-  async reclaim(params: ReclaimParams): Promise<bigint> {
+  async reclaim(params: ReclaimParams): Promise<ReclaimResult> {
     const quest = this.quests.get(params.questId);
     if (!quest) {
       throw new QuestarContractError('QuestNotFound');
@@ -401,7 +410,7 @@ export class MockQuestarClient implements QuestarClient {
     );
 
     this.assertSolvencyInvariant(quest.token);
-    return amount;
+    return { amount, txHash: null };
   }
 
   async getQuest(questId: bigint): Promise<Quest | null> {
@@ -456,7 +465,7 @@ export async function createSeededMockClient(): Promise<MockQuestarClient> {
     );
     const answerBytes = encodeAnswerKey(spec.answerKey);
     const commit = await computeAnswerCommit(answerBytes, spec.salt);
-    const questId = await client.createQuest({
+    const { questId } = await client.createQuest({
       sponsor: DEFAULT_SPONSOR_ADDRESS,
       token: spec.tokenAddress,
       rewardPerPass: spec.rewardPerPass,

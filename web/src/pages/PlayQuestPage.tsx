@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TxLink } from '../components/TxLink';
 import type { QuestarClient } from '../lib/client';
 import { formatQuestarError } from '../lib/errors';
 import { formatTimeRemaining, formatTokenAmount } from '../lib/stellar';
@@ -46,6 +47,7 @@ export function PlayQuestPage({
     score: number;
     passed: boolean;
     reserved: boolean;
+    txHash: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -243,6 +245,7 @@ export function PlayQuestPage({
             : resultBanner.passed
               ? 'You passed, but all winner slots were already reserved (FCFS). Your score is recorded on-chain without a reward slot.'
               : `Below the ${activeQuest.passThreshold}% pass threshold.`}
+          <TxLink txHash={resultBanner.txHash} label="Verifier submit_result Tx" />
           <div style={{ marginTop: '0.6rem' }}>
             <button
               type="button"

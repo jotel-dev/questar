@@ -4,6 +4,12 @@
 
 import { Networks, StrKey } from '@stellar/stellar-sdk';
 
+export const TESTNET_CONTRACT_ID =
+  'CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2';
+
+export const TESTNET_NATIVE_XLM_SAC_ID =
+  'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+
 export const STELLAR_TESTNET_CONFIG = {
   useMock: import.meta.env.VITE_USE_MOCK !== 'false',
   networkName: 'Testnet',
@@ -12,9 +18,17 @@ export const STELLAR_TESTNET_CONFIG = {
   rpcUrl:
     import.meta.env.VITE_STELLAR_RPC_URL ||
     'https://soroban-testnet.stellar.org',
-  contractId: import.meta.env.VITE_QUESTAR_CONTRACT_ID || '',
+  contractId: import.meta.env.VITE_QUESTAR_CONTRACT_ID || TESTNET_CONTRACT_ID,
   verifierUrl: import.meta.env.VITE_VERIFIER_URL || 'http://localhost:8787',
 } as const;
+
+export function txExplorerUrl(txHash: string): string {
+  return `https://stellar.expert/explorer/testnet/tx/${txHash}`;
+}
+
+export function contractExplorerUrl(contractId: string): string {
+  return `https://stellar.expert/explorer/testnet/contract/${contractId}`;
+}
 
 export function isValidAccountAddress(address: string): boolean {
   return StrKey.isValidEd25519PublicKey(address.trim());
