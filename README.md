@@ -1,37 +1,93 @@
 # Questar — Stake. Play. Win.
 
-> **Non-custodial Web3 skill-gaming trivia on [Stellar](https://stellar.org)** (in active development for the Dec 14–29, 2026 hackathon window). Players stake **XLM**, answer 10 timed trivia questions backed by an on-chain SHA-256 commitment, and claim progressive payouts directly from a **Soroban smart contract**.
+> **Non-custodial XLM skill-gaming trivia on [Stellar](https://stellar.org)** (built during the Dec 14–29, 2026 hackathon window). Players stake **XLM**, answer 10 timed trivia questions backed by an on-chain SHA-256 commitment, and claim progressive payouts directly from a **Soroban smart contract**.
 
-> **Status (Phase 3 — Testnet Deployment Complete, XLM Only):** The fresh Soroban staking contract (`contracts/questar/`) with on-chain `commit_round` verification is deployed on Stellar Testnet as alias `questar-staking` (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`), configured for native **XLM** (`1–10 XLM`), funded with `1,000 XLM` liquidity (`999 XLM` after smoke test), and smoke-tested end-to-end (`stake -> commit_round -> resolve -> withdraw`). The earlier working **sponsor-funded commit-reveal quest** prototype (built Dec 15–16, 2026) is preserved intact under [`archive/`](archive/). Fastify API (Phase 4) and TypeScript frontend (Phase 5) components are marked **Planned** below.
-
----
-
-> **Security & Testnet Notice:** Questar targets the **Stellar Testnet** only for testing, evaluation, and demonstration purposes. All smart contracts (archived and current) are **unaudited** — do not use real mainnet funds. No private keys or secrets (`S...`) are ever stored or committed to this repository.
+> **Security & Testnet Notice:** Questar targets the **Stellar Testnet** only for testing, evaluation, and demonstration purposes. All smart contracts (current and archived) are **unaudited** — do not use real mainnet funds. No private keys or secrets (`S...`) are ever stored or committed to this repository.
 
 ---
 
-## Overview
+## What Questar Does & Who It Is For
 
-**Questar** is a non-custodial decentralized trivia platform on Stellar. Players stake **XLM**, choose from four categories (**Mathematics**, **Geography**, **History**, **General Knowledge**), and answer 10 timed questions to earn progressive payouts funded by an on-chain house liquidity pool.
+- **What it does:** Questar is a non-custodial trivia game on Stellar Testnet where players stake native **XLM** (`1–10 XLM`) into a Soroban smart contract backed by a house liquidity pool. Before questions are served, the verifier commits a SHA-256 hash of `(round_id, questions, correct answers, secret salt)` on-chain (`commit_round`). Players who score 7–10 out of 10 earn progressive payouts (`1.2x` to `2.0x`) withdrawable directly from the contract (`withdraw`). If a round goes unresolved for 7,200 seconds (2 hours), the player can reclaim 100% of their stake directly on-chain (`claim_timeout`).
+- **Who it is for:**
+  - **Players on Stellar Testnet** who want fast, skill-based trivia with transparent on-chain payouts, post-round commitment verification, and non-custodial timeout protection (wallet keys never leave Freighter).
+  - **Hackathon judges & Stellar/Soroban developers** evaluating commit-reveal fairness, upfront `2.0x` reserve solvency accounting, and timeout recovery patterns on Soroban.
 
-### Highlights (Current & Planned)
+---
+
+## Pre-existing Work
+
+*This section is audited against [`jotel-dev/Quiza`](https://github.com/jotel-dev/Quiza) (last commit `b4d6208`, Oct 10, 2026) and this repository's git history (48 commits, starting Dec 15, 2026), and is updated after every phase.*
+
+### Earlier Project: Quiza
+- **Quiza** ([https://github.com/jotel-dev/Quiza](https://github.com/jotel-dev/Quiza)) is an earlier open-source project of mine (last updated Oct 10, 2026, before the Dec 14–29, 2026 hackathon window).
+
+### What Questar Reuses (Design & File-by-File Audit)
+An automated hash and line-level audit across every tracked file in this repository (including [`archive/`](archive/)) against `Quiza` found **zero exact copied code files**, **zero reused trivia questions** (`0/10` in `archive/verifier/data/demo-quest.seed.json` and `0` in `archive/web/src/data/sampleQuests.ts` vs. Quiza's 100 questions), and **zero reused visual/audio assets**. The reused concepts and file-level adaptations are:
+
+| File(s) in Questar | What Is Reused / Adapted from Quiza |
+| :--- | :--- |
+| **Product & Architecture Design** | Game loop (*Stake. Play. Win.*), 4 trivia categories (Mathematics, Geography, History, General Knowledge), payout tiers (`10 = 2.0x`, `8–9 = 1.5x`, `7 = 1.2x`, `0–6 = 0.0x`), 3 planned modes (Stake & Win, Daily Challenge, Practice), 7,200-second timeout window, planned Fastify + PGlite/PostgreSQL backend, and planned SEP-53 challenge + 15-minute HMAC session flow. |
+| [`contracts/questar/src/`](contracts/questar/src/) (`lib.rs`, `storage.rs`, `types.rs`, `errors.rs`, `events.rs`, `test.rs`) | Written fresh from scratch on `soroban-sdk 30.0.0` (split across 6 modules vs. Quiza's single-file `contracts/quiza/src/lib.rs` on `soroban-sdk 26.1.1`). Reuses the core staking entrypoint model (`__constructor`, `stake`, `resolve`, `withdraw`, `claim_timeout`, `fund_pool`, `withdraw_pool`, `set_verifier`) and `pool`/`locked`/`owed` accounting concepts. |
+| [`scripts/dev-runner.js`](scripts/dev-runner.js) | Written fresh in ESM; reuses the concept of running `apps/api` (port `3001`) and root Vite (port `5173`) concurrently with prefixed logs and Windows `taskkill` cleanup (like `Quiza/scripts/dev-runner.js`). |
+| [`README.md`](README.md) | Reuses the payout table, planned API endpoint names (`/api/challenge`, `/api/session`, `/api/round-questions`, `/api/verify-round`), and general section structure; rewritten fresh for Questar. |
+| [`LICENSE`](LICENSE) | Standard MIT License text with `Copyright (c) 2026 jotel-dev` (same license text as `Quiza/LICENSE`). |
+| [`.env.example`](.env.example), [`Cargo.toml`](Cargo.toml), [`render.yaml`](render.yaml) | Standard Stellar Testnet RPC/passphrase/XLM SAC identifiers and standard Soroban release-profile Cargo flags (`opt-level = "z"`, `lto = true`, `panic = "abort"`). |
+| [`archive/`](archive/) | **Not from Quiza.** Built fresh on Dec 15–16, 2026 (during this hackathon window) as an earlier sponsor-funded commit-reveal quest prototype (`create_quest`/`submit_result`/`claim`/`reveal`/`reclaim`, Express 5 + libSQL/Turso) before pivoting to staking. Shares only standard Stellar SEP-53 message hashing (`sha256("Stellar Signed Message:\n" || message)`) in `archive/verifier/src/auth.ts`. |
+
+### What Was Built During the Hackathon Window (Dec 14–29, 2026) & How It Differs from Quiza
+
+- **Timeline (verified from `git log`):**
+  - **Dec 15–16, 2026:** Built an initial sponsor-funded commit-reveal trivia prototype (Soroban contract, TypeScript bindings, Express 5 + libSQL/Turso verifier, React 19 UI, and Testnet E2E trail), now preserved intact in [`archive/`](archive/).
+  - **Dec 16, 2026 (Phase 1):** Archived the earlier prototype with repaired workspace/script paths and created [`LICENSE`](LICENSE), [`.env.example`](.env.example), [`package.json`](package.json), [`scripts/dev-runner.js`](scripts/dev-runner.js), and [`README.md`](README.md).
+  - **Dec 16, 2026 (Phase 2):** Implemented the fresh Soroban staking contract in [`contracts/questar/`](contracts/questar/) with 25 Cargo tests and zero Clippy warnings.
+  - **Dec 16, 2026 (Phase 3):** Deployed the fresh XLM-only `questar-staking` contract (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`) on Stellar Testnet with separate `questar-admin` and `questar-verifier` identities, configured XLM (`1–10 XLM`), funded `1,000 XLM`, and ran an on-chain `stake -> commit_round -> resolve -> withdraw` smoke test.
+- **Concrete Technical Differences from Quiza (`contracts/quiza/src/lib.rs`):**
+  1. **On-chain round commitment (`commit_round`):** Questar adds verifier-only `commit_round(round_id, hash)` + `get_commitment` + `RoundCommitted` and rejects `resolve` on uncommitted rounds (`RoundNotCommitted`). Quiza had no on-chain question/answer commitment.
+  2. **Upfront `2.0x` reserve locking:** Questar moves `1.0x` from `pool` + `1.0x` player stake into `locked` (`2.0x`) on `stake`, preventing concurrent open rounds from oversubscribing the pool, and releases unused reserves on `resolve` or `claim_timeout`. Quiza locked only `1.0x` on `stake` and checked pool liquidity only at `resolve`.
+  3. **One open round per `(player, token)`:** Questar enforces `DataKey::ActiveRound(player, token)` (cleared on `resolve` and `claim_timeout`). Quiza allowed unlimited open rounds per wallet.
+  4. **Per-token stake limits & overflow-safe payout math:** Questar stores `[min_stake, max_stake]` per token (rejecting `max_stake > i128::MAX / 2`), derives `won` on-chain from `score` (`resolve(round_id, score)` instead of `(round_id, won, score)`), and computes `1.5x`/`1.2x` as `stake + stake / 2` and `stake + stake / 5` to eliminate intermediate `stake * 15` overflow.
+  5. **Donation-safe solvency invariant & fee-on-transfer guard:** Questar enforces `token.balance(contract) >= pool + locked + owed` on every token-mutating entrypoint and verifies exact received transfer deltas. Quiza did not check live token balances or transfer deltas on-chain.
+  6. **Strict timeout boundary & direct refund:** Questar uses `RoundStatus::{Open, Resolved, TimedOut}`, rejects `commit_round` and `resolve` at or after `7,200s` (`RoundExpired`), and transfers the 100% stake refund directly to the player in `claim_timeout` (Quiza allowed late `resolve` and credited timeout refunds to `Balance` requiring a second `withdraw`).
+  7. **XLM-only scope & Soroban SDK 30.0.0:** Questar is deployed XLM-only on `soroban-sdk 30.0.0` with typed `#[contractevent]` structs and 120-day persistent TTLs (vs. Quiza's `soroban-sdk 26.1.1`, multi-token setup, and 30-day persistent TTLs).
+
+### Third-Party Libraries & Generated Code
+- **Active project:**
+  - Rust / Soroban ([`Cargo.toml`](Cargo.toml), [`contracts/questar/Cargo.toml`](contracts/questar/Cargo.toml)): `soroban-sdk 30.0.0` (plus transitive Rust crates locked in [`Cargo.lock`](Cargo.lock)).
+  - Node.js standard library only in [`scripts/dev-runner.js`](scripts/dev-runner.js) (no root npm packages installed yet).
+- **Archived prototype ([`archive/`](archive/)):**
+  - **Generated code:** [`archive/packages/questar-bindings/`](archive/packages/questar-bindings/) — TypeScript bindings generated by `stellar contract bindings typescript` (`stellar-cli 30.0.1`).
+  - **Third-party libraries:** `soroban-sdk 30.0.0` (`archive/contracts/questar`); `express 5`, `@libsql/client`, `@stellar/stellar-sdk 17.4.0`, `cors`, `dotenv`, `typescript`, `eslint` (`archive/verifier`); `react 19`, `react-dom 19`, `vite 6`, `vitest 3`, `@creit.tech/stellar-wallets-kit`, `@stellar/stellar-sdk 17.4.0`, `buffer`, `typescript`, `eslint` (`archive/web`).
+
+---
+
+## Current Status: What Exists, What Is Unfinished, and What Is Mocked
+
+| Area | Status | Notes |
+| :--- | :--- | :--- |
+| **Soroban Staking Contract (`contracts/questar/`)** | **Implemented & Live on Testnet** | Deployed at `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`, funded with `1,000 XLM` (`999 XLM` after smoke test), 25 Cargo tests passing, Clippy clean. |
+| **Fastify 5 Backend API (`apps/api/`)** | **Unfinished (Planned — Phase 4)** | Not yet built. Will implement PGlite/PostgreSQL, SEP-53 challenge -> 15-min HMAC sessions, 4-category question bank, on-chain `commit_round` before serving questions, post-resolve reveal, submission deadline `< 7,200s`, settlement queue, and retry sweeper. |
+| **TypeScript Frontend (`src/`)** | **Unfinished (Planned — Phase 5)** | Not yet built. Will implement Vite + React 19 + TypeScript UI (`Home`, `Quiz`, `Results`, `Profile`, `Leaderboard`, `StakeModal`, `ShareModal`, `Navbar`) and `src/lib/questarContract.ts`. |
+| **Local Dev Runner (`scripts/dev-runner.js`)** | **Implemented (Waiting on Phases 4–5)** | Currently detects that `apps/api` and root Vite are not scaffolded yet, prints their planned ports (`3001` / `5173`), and exits `0`. |
+| **Mocked / Test-Only Components** | **Test-only** | `contracts/questar/src/test.rs` uses Soroban SDK's in-memory `testutils` environment and a local `FeeToken` test stub (live chain behavior is verified separately on Testnet). Inside `archive/`, `archive/web/src/lib/mockClient.ts` (`MockQuestarClient`, dev-only) and `archive/verifier` `DRY_RUN=true` mock on-chain calls for unit/local testing. |
+
+---
+
+## Architectural Highlights
 
 - **Soroban Staking Contract (Implemented — `contracts/questar/`):**
   - Atomic `__constructor(admin, verifier)` prevents initialization front-running.
-  - **On-chain round commitment (`commit_round(round_id, hash)`):** Verifier-only, once per round, only while open and before the 7,200-second timeout. Commits the SHA-256 hash of `(round_id, questions, correct answers, secret salt)` via `RoundCommitted` and exposes `get_commitment(round_id)`. `resolve(round_id, score)` rejects any round without an on-chain commitment (`RoundNotCommitted`).
+  - **On-chain round commitment (`commit_round(round_id, hash)`):** Verifier-only, once per round, only while open and before the 7,200-second timeout. `resolve(round_id, score)` rejects any round without an on-chain commitment (`RoundNotCommitted`).
   - Admin-configured per-token `[min_stake, max_stake]` bounds plus a limit of one open round per `(player, token)` (cleared on `resolve` and `claim_timeout`) cap how much a single wallet can reserve at once; note that an attacker using many wallets can still reserve the pool.
   - Disabling a token via `set_token_allowed(token, false)` blocks **new stakes only**; `commit_round`, `resolve`, `withdraw`, `claim_timeout`, and `withdraw_pool` remain operational.
   - Each open round reserves its full `2.0x` maximum payout in `locked` (`stake` + `1.0x` house reserve from `pool`) and releases any unused reserve back to `pool` on `resolve(round_id, score)` or `claim_timeout(round_id)`.
   - Mutually exclusive terminal states (`Open -> Resolved | TimedOut`), strict rejection of `commit_round` and `resolve` at or after the 7,200-second timeout, and 100% stake refund via `claim_timeout` at or after 7,200 seconds.
   - Donation-safe per-token solvency invariant enforced on every token-mutating entrypoint:
     $$\text{Contract Balance} \ge \text{pool} + \text{locked} + \text{owed}$$
-  - Automatic TTL extensions for instance storage, rounds, round commitments, active-round locks, token accounting, and `PlayerOwed` entries so funds do not get stuck behind archived ledger entries.
-- **Repository & Tooling (Implemented):** MIT [`LICENSE`](LICENSE), environment template [`.env.example`](.env.example), unified local dev orchestrator [`scripts/dev-runner.js`](scripts/dev-runner.js) (API on port `3001`, frontend on port `5173`), and preserved earlier sponsor-quest prototype in [`archive/`](archive/).
-- **Non-Custodial Auth & Session Signing (Planned — Phase 4 & 5):** Freighter SEP-53 message signing with single-use nonces and 15-minute HMAC session tokens. Player secret keys (`S...`) are never requested or stored.
-- **Dual Database Backend & Anti-Cheat Settlement (Planned — Phase 4):** Fastify 5 + TypeScript API in `apps/api/` using embedded **PGlite** locally and PostgreSQL via `DATABASE_URL` in production, with a settlement worker queue and retry sweeper.
-  - **Commit-Before-Serve & Post-Resolve Reveal Rule (Phase 4 Requirement):** Before serving questions for a staked round, the backend generates `(questions, answers, random 32-byte salt)`, computes the SHA-256 commitment hash, submits `commit_round(round_id, hash)` on-chain, and serves the questions **only after the commitment is confirmed on-chain**. After `resolve`, the backend reveals the full round data (`round_id`, `questions`, `answers`, `salt`, and canonical payload) so players can independently recompute the SHA-256 hash and verify it matches `get_commitment(round_id)` on-chain.
-  - **Submission Deadline & Timeout Fairness Rule (Phase 4 Requirement):** Once questions are served for a round, the backend sets a submission deadline well inside 7,200 seconds. If the player does not submit before that deadline, the retry sweeper resolves the round on-chain with `score = 0`, retrying until it succeeds. Players retain the on-chain 7,200-second `claim_timeout` refund for rounds that were never served questions — and if the backend is down past the 7,200-second timeout, players can still claim their 100% stake refund directly on-chain.
-- **TypeScript Frontend (Planned — Phase 5):** Vite + React 19 + TypeScript application under `src/` with `src/lib/questarContract.ts` for Soroban RPC, Freighter signing, commitment verification, and timeout recovery.
+  - Automatic TTL extensions for instance storage, rounds, round commitments, active-round locks, token accounting, and `PlayerOwed` entries.
+- **Planned Backend Rules (Phase 4 Requirements):**
+  - **Commit-Before-Serve & Post-Resolve Reveal:** Generate `(questions, answers, random 32-byte salt)`, submit `commit_round(round_id, hash)` on-chain, serve questions **only after on-chain confirmation**, and reveal `(round_id, questions, answers, salt, canonical_json)` after `resolve` so players can independently verify the hash against `get_commitment(round_id)`.
+  - **Submission Deadline & Timeout Fairness:** Once questions are served, the backend sets a submission deadline well inside 7,200 seconds. If the player does not submit before that deadline, the retry sweeper resolves the round on-chain with `score = 0`, retrying until it succeeds. Players retain the 7,200-second `claim_timeout` refund for rounds that were never served questions — and if the backend is down past 7,200 seconds, players can still claim their 100% stake refund directly on-chain.
 
 ---
 
@@ -61,7 +117,7 @@ where `canonical_json` is a compact UTF-8 JSON string (no extra whitespace, exac
 
 | Game Mode | Mechanics | Status |
 | :--- | :--- | :--- |
-| **Stake & Win** | Stake **XLM** (`1–10 XLM`), pick a category (Mathematics, Geography, History, General Knowledge), and answer 10 timed questions. | Contract deployed (Phase 2–3); API & UI planned (Phase 4–5) |
+| **Stake & Win** | Stake **XLM** (`1–10 XLM`), pick a category (Mathematics, Geography, History, General Knowledge), and answer 10 timed questions. | Contract live (Phase 2–3); API & UI planned (Phase 4–5) |
 | **Daily Challenge** | Synchronized set of 10 daily questions competing on a global leaderboard. | Planned (Phase 4–5) |
 | **Practice Mode** | Free-play mode with no wallet popups or on-chain transactions. | Planned (Phase 5) |
 
@@ -126,7 +182,7 @@ Only files and directories that currently exist in this repository are listed be
 
 ```text
 questar/
-├── archive/                        # Earlier sponsor-funded commit-reveal prototype (preserved intact)
+├── archive/                        # Earlier sponsor-funded commit-reveal prototype (Dec 15–16, preserved intact)
 │   ├── Cargo.toml                  # Standalone Cargo workspace for the archived contract
 │   ├── contracts/questar/          # Archived Soroban sponsor-quest contract & 19 tests
 │   ├── packages/questar-bindings/  # Generated TypeScript bindings for the archived contract
@@ -165,42 +221,46 @@ Planned directories to be added in upcoming phases:
 
 ---
 
-## Quick Start
+## How to Run What Exists Today
 
 ### Prerequisites
 
+- **Rust & Cargo** (`1.80+`) with `wasm32v1-none` target + **Stellar CLI** (`30.x`) for building, testing, and querying the Soroban contract
 - **Node.js** `>= 20.0.0` and **npm** `>= 10.0.0`
-- **Freighter Wallet** browser extension (Stellar Testnet)
-- **Rust & Cargo** + **Stellar CLI** (for building, testing, and deploying the Soroban contract)
 
-### Current Setup (Phase 3)
-
-1. Copy the environment template (already pre-filled with the public Testnet contract ID):
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-2. Run the Soroban staking contract tests and linter:
-   ```powershell
-   cargo test
-   cargo clippy --all-targets -- -D warnings
-   ```
-3. *(Planned for Phases 4–5)* Once `apps/api` and `src/` are added, `npm run dev` will start the Fastify API on `http://localhost:3001` and the Vite frontend on `http://localhost:5173`.
-
----
-
-## Testing
-
-### Soroban Staking Contract (Current — `contracts/questar/`)
+### 1. Copy Environment Template
 
 ```powershell
-# Run all 25 contract unit, commitment, auth, TTL, concurrency, and invariant tests
-cargo test
-
-# Run Clippy with warnings denied across all targets
-cargo clippy --all-targets -- -D warnings
+Copy-Item .env.example .env
 ```
 
-### Archived Prototype (`archive/`)
+### 2. Test, Lint & Build the Staking Smart Contract (`contracts/questar/`)
+
+```powershell
+# Run all 25 contract tests
+cargo test
+
+# Run Clippy with warnings denied
+cargo clippy --all-targets -- -D warnings
+
+# Build optimized Soroban WASM
+stellar contract build
+```
+
+### 3. Inspect the Live Stellar Testnet Contract
+
+```powershell
+# Check contract config (admin, verifier, timeout_seconds)
+stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_config
+
+# Check native XLM house pool accounting
+stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_accounting --token CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+
+# Check Round #1 on-chain commitment hash
+stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_commitment --round_id 1
+```
+
+### 4. Run the Archived Prototype Tests (`archive/`)
 
 ```powershell
 cd archive ; cargo test ; cd ..
@@ -208,8 +268,9 @@ npm run archive:verifier:test
 npm run archive:web:test
 ```
 
-### Planned Test Commands (Phases 4 and 5)
+### 5. Planned Commands (Phases 4 & 5)
 
+- `npm run dev` — starts `apps/api` (`http://localhost:3001`) and root Vite frontend (`http://localhost:5173`) via [`scripts/dev-runner.js`](scripts/dev-runner.js) once Phases 4 & 5 are implemented.
 - `npm --prefix apps/api test` (Vitest API integration & security tests — Phase 4)
 - `npm test` (Vitest frontend & timeout recovery tests — Phase 5)
 
@@ -234,17 +295,6 @@ npm run archive:web:test
 - **Smoke Test `commit_round` (Round #1 SHA-256 commitment):** [`7cef340e...`](https://stellar.expert/explorer/testnet/tx/7cef340e27a69fe7b65c550ce9db82ddf7d2f02ffeb0d028aca788a5c51b37b8)
 - **Smoke Test `resolve` (score 8 -> `1.5x` / `3 XLM`):** [`9b24ecbf...`](https://stellar.expert/explorer/testnet/tx/9b24ecbfdd501c764c3ae600b5c97183d937aa70238c018ed82a3176819d48e0)
 - **Smoke Test `withdraw` (`3 XLM`):** [`b85e5bb1...`](https://stellar.expert/explorer/testnet/tx/b85e5bb196cd67f0befa14a191c6b19138ab63118e40b8545d30e19d04ffb55c)
-
----
-
-## Prior Work
-
-- **Quiza:** Questar reuses the game design and architecture of Quiza, an earlier project of mine. The code in this repository was written during the hackathon window.
-- **Built during the hackathon window (Dec 14–29, 2026):**
-  - **Dec 15–16, 2026:** Initial sponsor-funded commit-reveal trivia prototype (Soroban contract, TypeScript bindings, Express + libSQL verifier, React 19 frontend, and Testnet E2E trail), now preserved intact in [`archive/`](archive/).
-  - **Dec 16, 2026 (Phase 1):** Archived the earlier prototype with repaired workspace/script paths and added MIT [`LICENSE`](LICENSE), [`.env.example`](.env.example), root [`package.json`](package.json), [`scripts/dev-runner.js`](scripts/dev-runner.js), and [`README.md`](README.md).
-  - **Dec 16, 2026 (Phase 2):** Implemented the fresh Soroban staking contract (`contracts/questar/`) with `__constructor`, per-token stake limits, one open round per player per token, full `2.0x` reserve locking, donation-safe invariant (`balance >= pool + locked + owed`), token-disable safety, TTL extensions, and `commit_round` commitment enforcement (25 Cargo tests).
-  - **Dec 16, 2026 (Phase 3):** Deployed the XLM-only `questar-staking` contract (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`) on Stellar Testnet with separate `questar-admin` and `questar-verifier` identities, configured native XLM (`1–10 XLM`, `1,000 XLM` pool), and completed an on-chain `stake -> commit_round -> resolve -> withdraw` smoke test.
 
 ---
 
