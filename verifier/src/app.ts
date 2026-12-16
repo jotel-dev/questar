@@ -3,7 +3,12 @@ import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import { StrKey } from '@stellar/stellar-sdk';
 import { buildVerifyMessage, verifyPlayerSignature } from './auth.js';
-import { SqliteVerifierStore, type TriviaQuestion } from './db.js';
+import {
+  LibsqlVerifierStore,
+  loadDbConfigFromEnv,
+  type LibsqlStoreConfig,
+  type TriviaQuestion,
+} from './db.js';
 import { createRateLimiter } from './rateLimit.js';
 import { encodeCanonicalAnswers, scoreAnswers } from './scoring.js';
 import { seedDemoQuest } from './seed.js';
@@ -20,8 +25,8 @@ import {
 } from './soroban.js';
 
 export interface VerifierAppOptions {
-  store?: SqliteVerifierStore;
-  dbPath?: string;
+  store?: LibsqlVerifierStore;
+  dbConfig?: LibsqlStoreConfig;
   chainConfig?: VerifierChainConfig;
   corsOrigin?: string;
   rateLimitWindowMs?: number;
@@ -64,11 +69,8 @@ function isValidQuestion(value: unknown): value is TriviaQuestion {
  */
 export function createVerifierApp(options: VerifierAppOptions = {}): Express {
   const app = express();
-  const dbPath =
-    options.dbPath ??
-    process.env.VERIFIER_DB_PATH ??
-    './data/questar-verifier.db';
-  const store = options.store ?? new SqliteVerifierStore(dbPath);
+  const dbConfig = options.dbConfig ?? loadDbConfigFromEnv();
+  const store = options.store ?? new LibsqlVerifierStore(dbConfig);
   const chainConfig = options.chainConfig ?? loadChainConfigFromEnv();
   const submitter = options.submitter ?? submitResultOnChain;
   const revealer = options.revealer ?? revealOnChain;
@@ -87,7 +89,6 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
   app.use(
     cors({
       origin: (requestOrigin, callback) => {
-        // Allow non-browser / same-origin requests with no Origin header.
         if (!requestOrigin) {
           callback(null, true);
           return;
@@ -126,43 +127,53 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
     });
   });
 
-  app.get('/api/nonce', (_req: Request, res: Response) => {
-    const issued = store.issueNonce(nowMs());
-    res.json(issued);
+  app.get('/api/nonce', async (_req: Request, res: Response) => {
+    try {
+      const issued = await store.issueNonce(nowMs());
+      res.json(issued);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to issue nonce.',
+      });
+    }
   });
 
-  app.get('/api/quests/:id/questions', (req: Request, res: Response) => {
+  app.get('/api/quests/:id/questions', async (req: Request, res: Response) => {
     const questId = String(req.params.id ?? '');
     if (!/^\d+$/.test(questId)) {
       res.status(400).json({ error: 'Invalid quest id.' });
       return;
     }
 
-    const publicQuest = store.getQuestQuestions(questId);
-    if (!publicQuest) {
-      res.status(404).json({ error: `Quest #${questId} not found.` });
-      return;
-    }
+    try {
+      const publicQuest = await store.getQuestQuestions(questId);
+      if (!publicQuest) {
+        res.status(404).json({ error: `Quest #${questId} not found.` });
+        return;
+      }
 
-    // Explicitly return only public metadata & questions (never answerKey or salt).
-    res.json({
-      questId: publicQuest.questId,
-      title: publicQuest.title,
-      description: publicQuest.description,
-      passThreshold: publicQuest.passThreshold,
-      questions: publicQuest.questions,
-    });
+      // Explicitly return only public metadata & questions (never answerKey or salt).
+      res.json({
+        questId: publicQuest.questId,
+        title: publicQuest.title,
+        description: publicQuest.description,
+        passThreshold: publicQuest.passThreshold,
+        questions: publicQuest.questions,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error ? err.message : 'Failed to load quest questions.',
+      });
+    }
   });
 
   /**
    * Creates a quest's question set, generates a random salt server-side (if not
-   * supplied), computes `sha256(answers || salt)`, persists in SQLite, and
+   * supplied), computes `sha256(answers || salt)`, persists in libSQL/Turso, and
    * returns ONLY the commitment (never exposing answers or salt).
-   *
-   * When `questId` is omitted, stores a draft under `draft_<hex>` that can be
-   * bound to the confirmed on-chain `quest_id` via `POST /api/quests/:draftId/bind`.
    */
-  app.post('/api/quests', (req: Request, res: Response) => {
+  app.post('/api/quests', async (req: Request, res: Response) => {
     const {
       questId,
       title,
@@ -218,7 +229,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       : `draft_${randomBytes(8).toString('hex')}`;
 
     try {
-      const record = store.registerQuest({
+      const record = await store.registerQuest({
         questId: storageKey,
         title: typeof title === 'string' ? title : '',
         description: typeof description === 'string' ? description : '',
@@ -250,38 +261,46 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
   /**
    * Binds a server-side draft (`draft_<hex>`) to its confirmed on-chain numeric `questId`.
    */
-  app.post('/api/quests/:draftId/bind', (req: Request, res: Response) => {
+  app.post('/api/quests/:draftId/bind', async (req: Request, res: Response) => {
     const draftId = String(req.params.draftId ?? '');
     const { questId } = req.body ?? {};
     if (typeof questId !== 'string' || !/^\d+$/.test(questId)) {
       res.status(400).json({ error: 'questId must be a numeric string.' });
       return;
     }
-    const bound = store.bindDraftQuest(draftId, questId);
-    if (!bound) {
-      res.status(404).json({ error: `Draft "${draftId}" not found.` });
-      return;
+
+    try {
+      const bound = await store.bindDraftQuest(draftId, questId);
+      if (!bound) {
+        res.status(404).json({ error: `Draft "${draftId}" not found.` });
+        return;
+      }
+      res.json({
+        questId: bound.questId,
+        passThreshold: bound.passThreshold,
+        questionCount: bound.answerKey.length,
+        answerCommitHex: bound.answerCommitHex,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error ? err.message : 'Failed to bind draft quest.',
+      });
     }
-    res.json({
-      questId: bound.questId,
-      passThreshold: bound.passThreshold,
-      questionCount: bound.answerKey.length,
-      answerCommitHex: bound.answerCommitHex,
-    });
   });
 
   /**
    * Seeds the 10-question Stellar demo quest from `verifier/data/demo-quest.seed.json`
-   * with a runtime-generated random salt stored only in SQLite.
+   * with a runtime-generated random salt stored only in libSQL/Turso.
    */
-  app.post('/api/quests/seed-demo', (req: Request, res: Response) => {
+  app.post('/api/quests/seed-demo', async (req: Request, res: Response) => {
     const { questId } = req.body ?? {};
     const targetId =
       typeof questId === 'string' && /^\d+$/.test(questId)
         ? questId
         : `draft_${randomBytes(8).toString('hex')}`;
     try {
-      const info = seedDemoQuest(store, targetId);
+      const info = await seedDemoQuest(store, targetId);
       res.status(info.alreadyExisted ? 200 : 201).json({
         questId: /^\d+$/.test(info.questId) ? info.questId : null,
         draftId: /^\d+$/.test(info.questId) ? null : info.questId,
@@ -301,7 +320,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
 
   /**
    * Calls `reveal(quest_id, answers, salt)` on-chain after the quest deadline
-   * using the answer key and salt stored in SQLite.
+   * using the answer key and salt stored in libSQL/Turso.
    */
   app.post('/api/quests/:id/reveal', async (req: Request, res: Response) => {
     const questId = String(req.params.id ?? '');
@@ -310,7 +329,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       return;
     }
 
-    const questKey = store.getQuestKey(questId);
+    const questKey = await store.getQuestKey(questId);
     if (!questKey) {
       res.status(404).json({
         error: `No answer key stored for quest #${questId}.`,
@@ -364,7 +383,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
     const currentTime = nowMs();
 
     // 1. Validate nonce existence, single-use status, and 5-minute TTL before scoring.
-    const nonceCheck = store.checkNonce(nonce, currentTime);
+    const nonceCheck = await store.checkNonce(nonce, currentTime);
     if (!nonceCheck.ok) {
       const reasonMessages = {
         unknown: 'Unknown nonce. Request a fresh nonce from GET /api/nonce.',
@@ -384,8 +403,8 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
       return;
     }
 
-    // 3. Atomically consume nonce to block concurrent replays.
-    if (!store.consumeNonce(nonce, player, currentTime)) {
+    // 3. Atomically consume nonce (single conditional UPDATE) to block concurrent replays.
+    if (!(await store.consumeNonce(nonce, player, currentTime))) {
       res.status(401).json({
         error: 'Nonce could not be consumed (replayed or expired).',
       });
@@ -393,7 +412,7 @@ export function createVerifierApp(options: VerifierAppOptions = {}): Express {
     }
 
     // 4. Score against stored answer key and submit result on-chain.
-    const questKey = store.getQuestKey(questId);
+    const questKey = await store.getQuestKey(questId);
     if (!questKey) {
       res.status(404).json({
         error: `No answer key registered for quest #${questId}.`,

@@ -69,13 +69,14 @@ import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const root = process.env.QUESTAR_ROOT;
-const dbPath = process.env.QUESTAR_DB_PATH;
-const { SqliteVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
+const dbUrl = process.env.TURSO_DATABASE_URL || ('file:' + process.env.QUESTAR_DB_PATH);
+const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
+const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
 const { seedDemoQuest } = await import(pathToFileURL(resolve(root, 'verifier/dist/seed.js')).href);
-const store = new SqliteVerifierStore(dbPath);
+const store = new LibsqlVerifierStore({ url: dbUrl, authToken });
 try {
   const draftId = 'draft_' + randomBytes(8).toString('hex');
-  const info = seedDemoQuest(store, draftId);
+  const info = await seedDemoQuest(store, draftId);
   console.log(JSON.stringify({
     draftId: info.questId,
     title: info.title,
@@ -174,13 +175,14 @@ if ($VerifierUrl -and $VerifierUrl.Trim().Length -gt 0) {
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const root = process.env.QUESTAR_ROOT;
-const dbPath = process.env.QUESTAR_DB_PATH;
+const dbUrl = process.env.TURSO_DATABASE_URL || ('file:' + process.env.QUESTAR_DB_PATH);
+const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
 const draftId = process.env.QUESTAR_DRAFT_ID;
 const questId = process.env.QUESTAR_QUEST_ID;
-const { SqliteVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
-const store = new SqliteVerifierStore(dbPath);
+const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
+const store = new LibsqlVerifierStore({ url: dbUrl, authToken });
 try {
-  const bound = store.bindDraftQuest(draftId, questId);
+  const bound = await store.bindDraftQuest(draftId, questId);
   if (!bound) throw new Error('Draft not found: ' + draftId);
 } finally {
   store.close();

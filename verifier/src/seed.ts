@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SqliteVerifierStore, TriviaQuestion } from './db.js';
+import type { LibsqlVerifierStore, TriviaQuestion } from './db.js';
 
 export interface DemoQuestSeedFile {
   title: string;
@@ -46,22 +46,22 @@ export function loadDemoQuestSeed(
 }
 
 /**
- * Seeds the 10-question Stellar demo quest into SQLite from the repo seed file,
- * generating a fresh random salt at runtime (stored ONLY in the gitignored DB,
- * never committed or returned in API responses).
+ * Seeds the 10-question Stellar demo quest into libSQL / Turso from the repo
+ * seed file, generating a fresh random salt at runtime (stored ONLY in the
+ * database, never committed or returned in API responses).
  *
- * If `questId` is already present in SQLite, preserves the existing salt and
- * commitment without overwriting.
+ * If `questId` is already present in the database, preserves the existing salt
+ * and commitment without overwriting.
  */
-export function seedDemoQuest(
-  store: SqliteVerifierStore,
+export async function seedDemoQuest(
+  store: LibsqlVerifierStore,
   questId: string,
   seedPath: string = DEFAULT_DEMO_SEED_PATH,
-): SeededDemoQuestInfo {
+): Promise<SeededDemoQuestInfo> {
   const seed = loadDemoQuestSeed(seedPath);
-  const existing = store.getQuestKey(questId);
+  const existing = await store.getQuestKey(questId);
   if (existing) {
-    const publicInfo = store.getQuestQuestions(questId);
+    const publicInfo = await store.getQuestQuestions(questId);
     return {
       questId,
       title: publicInfo?.title || seed.title,
@@ -74,7 +74,7 @@ export function seedDemoQuest(
   }
 
   const runtimeSalt = randomBytes(16).toString('hex');
-  const stored = store.registerQuest({
+  const stored = await store.registerQuest({
     questId,
     title: seed.title,
     description: seed.description,

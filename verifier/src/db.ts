@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import Database from 'better-sqlite3';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createClient, type Client } from '@libsql/client';
 import { NONCE_TTL_MS } from './auth.js';
 import {
   computeAnswerCommit,
@@ -34,70 +35,124 @@ export type NonceCheckResult =
   | { ok: true }
   | { ok: false; reason: 'unknown' | 'replayed' | 'expired' };
 
-interface QuestRow {
-  quest_id: string;
-  title: string;
-  description: string;
-  questions_json: string;
-  answer_key_json: string;
-  salt: string;
-  pass_threshold: number;
-  answer_commit_hex: string;
+export interface LibsqlStoreConfig {
+  url: string;
+  authToken?: string;
 }
 
-interface NonceRow {
-  nonce: string;
-  issued_at: number;
-  expires_at: number;
-  used: number;
+export const DEFAULT_LOCAL_DB_URL = 'file:./data/questar-verifier.db';
+
+/**
+ * Normalizes a Turso remote URL (`libsql://...` / `https://...`), `:memory:`,
+ * or local `file:` URL (or filesystem path) and returns any local path whose
+ * parent directory must exist before opening.
+ */
+export function normalizeLibsqlUrl(rawUrl: string): {
+  url: string;
+  localFilePath: string | null;
+} {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed === ':memory:') {
+    return { url: ':memory:', localFilePath: null };
+  }
+  if (/^(libsql|https?|wss?):\/\//i.test(trimmed)) {
+    return { url: trimmed, localFilePath: null };
+  }
+  if (trimmed.startsWith('file:///')) {
+    const localFilePath = fileURLToPath(trimmed);
+    return { url: trimmed, localFilePath };
+  }
+  if (trimmed.startsWith('file:')) {
+    const rawPath = trimmed.slice('file:'.length);
+    const localFilePath = resolve(rawPath);
+    return {
+      url: `file:${rawPath.replace(/\\/g, '/')}`,
+      localFilePath,
+    };
+  }
+  const localFilePath = resolve(trimmed);
+  return {
+    url: `file:${localFilePath.replace(/\\/g, '/')}`,
+    localFilePath,
+  };
 }
 
 /**
- * SQLite-backed persistence for quest answer keys, public questions, and
- * single-use verification nonces.
+ * Reads libSQL / Turso connection settings strictly from environment variables.
+ * Falls back to a local `file:./data/questar-verifier.db` URL for offline dev/tests.
  */
-export class SqliteVerifierStore {
-  private readonly db: Database.Database;
+export function loadDbConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): LibsqlStoreConfig {
+  const url = (env.TURSO_DATABASE_URL || DEFAULT_LOCAL_DB_URL).trim();
+  const authToken = (env.TURSO_AUTH_TOKEN || '').trim() || undefined;
+  return { url, authToken };
+}
 
-  constructor(dbPath: string) {
-    if (dbPath !== ':memory:') {
-      mkdirSync(dirname(dbPath), { recursive: true });
+/**
+ * Async libSQL / Turso persistence store for quest answer keys, public
+ * questions, drafts, and single-use verification nonces.
+ */
+export class LibsqlVerifierStore {
+  private readonly client: Client;
+  private readyPromise: Promise<void> | null = null;
+
+  constructor(config: LibsqlStoreConfig | string) {
+    const resolvedConfig: LibsqlStoreConfig =
+      typeof config === 'string' ? { url: config } : config;
+    const { url, localFilePath } = normalizeLibsqlUrl(resolvedConfig.url);
+
+    if (localFilePath) {
+      mkdirSync(dirname(localFilePath), { recursive: true });
     }
-    this.db = new Database(dbPath);
-    if (dbPath !== ':memory:') {
-      this.db.pragma('journal_mode = WAL');
-    }
-    this.migrate();
+
+    this.client = createClient({
+      url,
+      ...(resolvedConfig.authToken
+        ? { authToken: resolvedConfig.authToken }
+        : {}),
+    });
   }
 
-  private migrate(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS quests (
-        quest_id TEXT PRIMARY KEY,
-        title TEXT NOT NULL DEFAULT '',
-        description TEXT NOT NULL DEFAULT '',
-        questions_json TEXT NOT NULL DEFAULT '[]',
-        answer_key_json TEXT NOT NULL,
-        salt TEXT NOT NULL,
-        pass_threshold INTEGER NOT NULL,
-        answer_commit_hex TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS nonces (
-        nonce TEXT PRIMARY KEY,
-        issued_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        used INTEGER NOT NULL DEFAULT 0,
-        used_at INTEGER,
-        used_by TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_nonces_expires_at ON nonces (expires_at);
-    `);
+  private ensureReady(): Promise<void> {
+    if (!this.readyPromise) {
+      this.readyPromise = this.migrate().catch((err) => {
+        this.readyPromise = null;
+        throw err;
+      });
+    }
+    return this.readyPromise;
   }
 
-  registerQuest(input: {
+  private async migrate(): Promise<void> {
+    await this.client.batch(
+      [
+        `CREATE TABLE IF NOT EXISTS quests (
+          quest_id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          questions_json TEXT NOT NULL DEFAULT '[]',
+          answer_key_json TEXT NOT NULL,
+          salt TEXT NOT NULL,
+          pass_threshold INTEGER NOT NULL,
+          answer_commit_hex TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS nonces (
+          nonce TEXT PRIMARY KEY,
+          issued_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          used INTEGER NOT NULL DEFAULT 0,
+          used_at INTEGER,
+          used_by TEXT
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_nonces_expires_at ON nonces (expires_at)`,
+      ],
+      'write',
+    );
+  }
+
+  async registerQuest(input: {
     questId: string;
     title?: string;
     description?: string;
@@ -107,7 +162,7 @@ export class SqliteVerifierStore {
     passThreshold: number;
     answerCommitHex?: string;
     nowMs?: number;
-  }): StoredQuestKey {
+  }): Promise<StoredQuestKey> {
     if (input.answerKey.length === 0) {
       throw new Error('answerKey cannot be empty');
     }
@@ -134,15 +189,14 @@ export class SqliteVerifierStore {
       );
     }
 
+    await this.ensureReady();
     const nowMs = input.nowMs ?? Date.now();
-    this.db
-      .prepare(
-        `INSERT OR REPLACE INTO quests (
-          quest_id, title, description, questions_json,
-          answer_key_json, salt, pass_threshold, answer_commit_hex, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    await this.client.execute({
+      sql: `INSERT OR REPLACE INTO quests (
+        quest_id, title, description, questions_json,
+        answer_key_json, salt, pass_threshold, answer_commit_hex, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
         input.questId,
         input.title ?? '',
         input.description ?? '',
@@ -152,7 +206,8 @@ export class SqliteVerifierStore {
         input.passThreshold,
         computedHex,
         nowMs,
-      );
+      ],
+    });
 
     return {
       questId: input.questId,
@@ -163,70 +218,60 @@ export class SqliteVerifierStore {
     };
   }
 
-  getQuestKey(questId: string): StoredQuestKey | null {
-    const row = this.db
-      .prepare(
-        `SELECT quest_id, answer_key_json, salt, pass_threshold, answer_commit_hex
-         FROM quests WHERE quest_id = ?`,
-      )
-      .get(questId) as
-      | Pick<
-          QuestRow,
-          | 'quest_id'
-          | 'answer_key_json'
-          | 'salt'
-          | 'pass_threshold'
-          | 'answer_commit_hex'
-        >
-      | undefined;
+  async getQuestKey(questId: string): Promise<StoredQuestKey | null> {
+    await this.ensureReady();
+    const res = await this.client.execute({
+      sql: `SELECT quest_id, answer_key_json, salt, pass_threshold, answer_commit_hex
+            FROM quests WHERE quest_id = ?`,
+      args: [questId],
+    });
 
+    const row = res.rows[0];
     if (!row) return null;
 
     return {
-      questId: row.quest_id,
-      answerKey: JSON.parse(row.answer_key_json) as string[],
-      salt: row.salt,
-      passThreshold: row.pass_threshold,
-      answerCommitHex: row.answer_commit_hex,
+      questId: String(row.quest_id),
+      answerKey: JSON.parse(String(row.answer_key_json)) as string[],
+      salt: String(row.salt),
+      passThreshold: Number(row.pass_threshold),
+      answerCommitHex: String(row.answer_commit_hex),
     };
   }
 
   /**
    * Returns ONLY public quest questions — never the answer key or commitment salt.
    */
-  getQuestQuestions(questId: string): PublicQuestQuestions | null {
-    const row = this.db
-      .prepare(
-        `SELECT quest_id, title, description, pass_threshold, questions_json
-         FROM quests WHERE quest_id = ?`,
-      )
-      .get(questId) as
-      | Pick<
-          QuestRow,
-          'quest_id' | 'title' | 'description' | 'pass_threshold' | 'questions_json'
-        >
-      | undefined;
+  async getQuestQuestions(
+    questId: string,
+  ): Promise<PublicQuestQuestions | null> {
+    await this.ensureReady();
+    const res = await this.client.execute({
+      sql: `SELECT quest_id, title, description, pass_threshold, questions_json
+            FROM quests WHERE quest_id = ?`,
+      args: [questId],
+    });
 
+    const row = res.rows[0];
     if (!row) return null;
 
     return {
-      questId: row.quest_id,
-      title: row.title,
-      description: row.description,
-      passThreshold: row.pass_threshold,
-      questions: JSON.parse(row.questions_json) as TriviaQuestion[],
+      questId: String(row.quest_id),
+      title: String(row.title),
+      description: String(row.description),
+      passThreshold: Number(row.pass_threshold),
+      questions: JSON.parse(String(row.questions_json)) as TriviaQuestion[],
     };
   }
 
-  issueNonce(nowMs: number = Date.now()): IssuedNonce {
+  async issueNonce(nowMs: number = Date.now()): Promise<IssuedNonce> {
+    await this.ensureReady();
     const nonce = randomBytes(16).toString('hex');
     const expiresAt = nowMs + NONCE_TTL_MS;
 
-    this.db
-      .prepare(
-        `INSERT INTO nonces (nonce, issued_at, expires_at, used) VALUES (?, ?, ?, 0)`,
-      )
-      .run(nonce, nowMs, expiresAt);
+    await this.client.execute({
+      sql: `INSERT INTO nonces (nonce, issued_at, expires_at, used) VALUES (?, ?, ?, 0)`,
+      args: [nonce, nowMs, expiresAt],
+    });
 
     return {
       nonce,
@@ -239,86 +284,96 @@ export class SqliteVerifierStore {
   /**
    * Checks whether `nonce` exists, is unused, and has not expired (does not consume it).
    */
-  checkNonce(nonce: string, nowMs: number = Date.now()): NonceCheckResult {
-    const row = this.db
-      .prepare(`SELECT nonce, issued_at, expires_at, used FROM nonces WHERE nonce = ?`)
-      .get(nonce) as NonceRow | undefined;
+  async checkNonce(
+    nonce: string,
+    nowMs: number = Date.now(),
+  ): Promise<NonceCheckResult> {
+    await this.ensureReady();
+    const res = await this.client.execute({
+      sql: `SELECT nonce, issued_at, expires_at, used FROM nonces WHERE nonce = ?`,
+      args: [nonce],
+    });
 
+    const row = res.rows[0];
     if (!row) return { ok: false, reason: 'unknown' };
-    if (row.used !== 0) return { ok: false, reason: 'replayed' };
-    if (nowMs > row.expires_at) return { ok: false, reason: 'expired' };
+    if (Number(row.used) !== 0) return { ok: false, reason: 'replayed' };
+    if (nowMs > Number(row.expires_at)) return { ok: false, reason: 'expired' };
     return { ok: true };
   }
 
   /**
-   * Atomically marks a valid, unexpired nonce as used. Returns `false` if already
-   * consumed (including under concurrent requests) or expired.
+   * Atomically marks a valid, unexpired nonce as used in a single conditional UPDATE.
+   * Returns `false` if already consumed (including under concurrent requests) or expired.
    */
-  consumeNonce(
+  async consumeNonce(
     nonce: string,
     player: string,
     nowMs: number = Date.now(),
-  ): boolean {
-    const result = this.db
-      .prepare(
-        `UPDATE nonces
-         SET used = 1, used_at = ?, used_by = ?
-         WHERE nonce = ? AND used = 0 AND expires_at >= ?`,
-      )
-      .run(nowMs, player, nonce, nowMs);
-    return result.changes === 1;
+  ): Promise<boolean> {
+    await this.ensureReady();
+    const res = await this.client.execute({
+      sql: `UPDATE nonces
+            SET used = 1, used_at = ?, used_by = ?
+            WHERE nonce = ? AND used = 0 AND expires_at >= ?`,
+      args: [nowMs, player, nonce, nowMs],
+    });
+    return res.rowsAffected === 1;
   }
 
   /**
-   * Re-keys a server-side draft quest (e.g. `draft_<hex>`) to its confirmed
+   * Atomically re-keys a server-side draft quest (`draft_<hex>`) to its confirmed
    * on-chain numeric `quest_id` without exposing the stored answer key or salt.
    */
-  bindDraftQuest(draftId: string, questId: string): StoredQuestKey | null {
-    const row = this.db
-      .prepare(
-        `SELECT quest_id, title, description, questions_json, answer_key_json,
-                salt, pass_threshold, answer_commit_hex, created_at
-         FROM quests WHERE quest_id = ?`,
-      )
-      .get(draftId) as (QuestRow & { created_at: number }) | undefined;
+  async bindDraftQuest(
+    draftId: string,
+    questId: string,
+  ): Promise<StoredQuestKey | null> {
+    await this.ensureReady();
+    const res = await this.client.execute({
+      sql: `SELECT quest_id, title, description, questions_json, answer_key_json,
+                   salt, pass_threshold, answer_commit_hex, created_at
+            FROM quests WHERE quest_id = ?`,
+      args: [draftId],
+    });
 
+    const row = res.rows[0];
     if (!row) return null;
 
-    const tx = this.db.transaction(() => {
-      this.db
-        .prepare(
-          `INSERT OR REPLACE INTO quests (
-            quest_id, title, description, questions_json,
-            answer_key_json, salt, pass_threshold, answer_commit_hex, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
+    const stmts = [
+      {
+        sql: `INSERT OR REPLACE INTO quests (
+          quest_id, title, description, questions_json,
+          answer_key_json, salt, pass_threshold, answer_commit_hex, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
           questId,
-          row.title,
-          row.description,
-          row.questions_json,
-          row.answer_key_json,
-          row.salt,
-          row.pass_threshold,
-          row.answer_commit_hex,
-          row.created_at,
-        );
-      if (draftId !== questId) {
-        this.db.prepare(`DELETE FROM quests WHERE quest_id = ?`).run(draftId);
-      }
-    });
-    tx();
+          String(row.title),
+          String(row.description),
+          String(row.questions_json),
+          String(row.answer_key_json),
+          String(row.salt),
+          Number(row.pass_threshold),
+          String(row.answer_commit_hex),
+          Number(row.created_at),
+        ],
+      },
+      ...(draftId !== questId
+        ? [{ sql: `DELETE FROM quests WHERE quest_id = ?`, args: [draftId] }]
+        : []),
+    ];
+
+    await this.client.batch(stmts, 'write');
 
     return {
       questId,
-      answerKey: JSON.parse(row.answer_key_json) as string[],
-      salt: row.salt,
-      passThreshold: row.pass_threshold,
-      answerCommitHex: row.answer_commit_hex,
+      answerKey: JSON.parse(String(row.answer_key_json)) as string[],
+      salt: String(row.salt),
+      passThreshold: Number(row.pass_threshold),
+      answerCommitHex: String(row.answer_commit_hex),
     };
   }
 
   close(): void {
-    this.db.close();
+    this.client.close();
   }
 }

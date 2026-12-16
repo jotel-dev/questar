@@ -12,7 +12,7 @@ import {
   hashSep43Message,
   verifyPlayerSignature,
 } from './auth.js';
-import { SqliteVerifierStore, type TriviaQuestion } from './db.js';
+import { LibsqlVerifierStore, type TriviaQuestion } from './db.js';
 import {
   computeAnswerCommit,
   encodeCanonicalAnswers,
@@ -33,7 +33,7 @@ const SAMPLE_QUESTIONS: TriviaQuestion[] = [
   },
 ];
 
-function signSep43(kp: Keypair, message: string): string {
+function signSep53(kp: Keypair, message: string): string {
   return Buffer.from(kp.sign(hashSep43Message(message))).toString('base64');
 }
 
@@ -65,39 +65,52 @@ test('scoreAnswers computes percentage and pass/fail accurately', () => {
   assert.equal(fail.passed, false);
 });
 
-test('verifyPlayerSignature accepts SEP-0043 and raw Ed25519 signatures and rejects wrong keys', () => {
+test('verifyPlayerSignature accepts SEP-53 and raw Ed25519 signatures and rejects wrong keys', () => {
   const player = Keypair.random();
   const impostor = Keypair.random();
   const msg = buildVerifyMessage('1', 'abc123');
 
-  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signSep43(player, msg)), true);
-  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signRaw(player, msg)), true);
-  assert.equal(verifyPlayerSignature(player.publicKey(), msg, signSep43(impostor, msg)), false);
-  assert.equal(verifyPlayerSignature(player.publicKey(), 'tampered', signSep43(player, msg)), false);
+  assert.equal(
+    verifyPlayerSignature(player.publicKey(), msg, signSep53(player, msg)),
+    true,
+  );
+  assert.equal(
+    verifyPlayerSignature(player.publicKey(), msg, signRaw(player, msg)),
+    true,
+  );
+  assert.equal(
+    verifyPlayerSignature(player.publicKey(), msg, signSep53(impostor, msg)),
+    false,
+  );
+  assert.equal(
+    verifyPlayerSignature(player.publicKey(), 'tampered', signSep53(player, msg)),
+    false,
+  );
 });
 
-test('SqliteVerifierStore rejects mismatched commitment and persists quests + used nonces across restarts', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'questar-verifier-test-'));
-  const dbPath = join(dir, 'verifier.db');
+test('LibsqlVerifierStore rejects mismatched commitment, enforces atomic single-use nonces, and persists across restarts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'questar-libsql-test-'));
+  const dbUrl = `file:${join(dir, 'verifier.db').replace(/\\/g, '/')}`;
 
   try {
-    const store1 = new SqliteVerifierStore(dbPath);
-    assert.throws(() => {
+    const store1 = new LibsqlVerifierStore(dbUrl);
+    await assert.rejects(
       store1.registerQuest({
         questId: '1',
         answerKey: ['B', 'A'],
         salt: 'secret-salt',
         passThreshold: 50,
         answerCommitHex: '00'.repeat(32),
-      });
-    }, /do not match/);
+      }),
+      /do not match/,
+    );
 
     const commitHex = computeAnswerCommit(
       encodeCanonicalAnswers(['B', 'A']),
       'restart-secret-salt',
     ).toString('hex');
 
-    store1.registerQuest({
+    await store1.registerQuest({
       questId: '7',
       title: 'Restart Persistence Quest',
       description: 'Survives process restart.',
@@ -108,26 +121,33 @@ test('SqliteVerifierStore rejects mismatched commitment and persists quests + us
       answerCommitHex: commitHex,
     });
 
-    const issued = store1.issueNonce(10_000);
-    assert.equal(store1.checkNonce(issued.nonce, 10_001).ok, true);
-    assert.equal(store1.consumeNonce(issued.nonce, Keypair.random().publicKey(), 10_002), true);
+    const issued = await store1.issueNonce(10_000);
+    assert.equal((await store1.checkNonce(issued.nonce, 10_001)).ok, true);
+
+    // Concurrent consume attempts on the same nonce: exactly ONE must win.
+    const playerPub = Keypair.random().publicKey();
+    const [c1, c2] = await Promise.all([
+      store1.consumeNonce(issued.nonce, playerPub, 10_002),
+      store1.consumeNonce(issued.nonce, playerPub, 10_002),
+    ]);
+    assert.equal(Number(c1) + Number(c2), 1);
     store1.close();
 
-    // Simulate process restart by opening a brand-new SQLite handle on the same file.
-    const store2 = new SqliteVerifierStore(dbPath);
+    // Simulate process restart by opening a brand-new libSQL handle on the same file URL.
+    const store2 = new LibsqlVerifierStore(dbUrl);
     try {
-      const persistedKey = store2.getQuestKey('7');
+      const persistedKey = await store2.getQuestKey('7');
       assert.ok(persistedKey);
       assert.deepEqual(persistedKey.answerKey, ['B', 'A']);
       assert.equal(persistedKey.answerCommitHex, commitHex);
 
-      const persistedQuestions = store2.getQuestQuestions('7');
+      const persistedQuestions = await store2.getQuestQuestions('7');
       assert.ok(persistedQuestions);
       assert.equal(persistedQuestions.questions.length, 2);
       assert.equal(persistedQuestions.title, 'Restart Persistence Quest');
 
       // Consumed nonce from before restart must STILL be rejected as a replay!
-      assert.deepEqual(store2.checkNonce(issued.nonce, 10_005), {
+      assert.deepEqual(await store2.checkNonce(issued.nonce, 10_005), {
         ok: false,
         reason: 'replayed',
       });
@@ -135,13 +155,22 @@ test('SqliteVerifierStore rejects mismatched commitment and persists quests + us
       store2.close();
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 50,
+      });
+    } catch {
+      // Ignore transient Windows file-lock on temp dir after libSQL close.
+    }
   }
 });
 
 test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, and hides answer keys on GET /questions', async () => {
   let currentNow = 1_700_000_000_000;
-  const store = new SqliteVerifierStore(':memory:');
+  const store = new LibsqlVerifierStore(':memory:');
   let submitCount = 0;
   let captured: { questId: bigint; player: string; score: number } | null = null;
 
@@ -231,13 +260,13 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
         player: player.publicKey(),
         answers: ['B', 'A'],
         nonce,
-        signature: signSep43(impostor, message),
+        signature: signSep53(impostor, message),
       }),
     });
     assert.equal(badSigRes.status, 401);
     assert.equal(submitCount, 0);
 
-    // 2. Valid SEP-0043 player signature succeeds.
+    // 2. Valid SEP-53 player signature succeeds.
     const okRes = await fetch(`${baseUrl}/api/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -246,7 +275,7 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
         player: player.publicKey(),
         answers: ['B', 'A'],
         nonce,
-        signature: signSep43(player, message),
+        signature: signSep53(player, message),
       }),
     });
     assert.equal(okRes.status, 200);
@@ -269,7 +298,7 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
         player: player.publicKey(),
         answers: ['B', 'A'],
         nonce,
-        signature: signSep43(player, message),
+        signature: signSep53(player, message),
       }),
     });
     assert.equal(replayRes.status, 401);
@@ -290,7 +319,7 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
         player: player.publicKey(),
         answers: ['B', 'A'],
         nonce: expiredNonce,
-        signature: signSep43(player, expiredMsg),
+        signature: signSep53(player, expiredMsg),
       }),
     });
     assert.equal(expiredRes.status, 401);
@@ -303,26 +332,24 @@ test('Express verifier enforces signed nonces, rejects replays/expiry/bad sigs, 
   }
 });
 
-test('Demo quest seed has 10 accurate Stellar questions, runtime-generated salt, and never leaks secrets', () => {
+test('Demo quest seed has 10 accurate Stellar questions, runtime-generated salt, and never leaks secrets', async () => {
   const seed = loadDemoQuestSeed();
   assert.equal(seed.questions.length, 10);
   assert.equal(seed.answerKey.length, 10);
 
-  const storeA = new SqliteVerifierStore(':memory:');
-  const storeB = new SqliteVerifierStore(':memory:');
+  const storeA = new LibsqlVerifierStore(':memory:');
+  const storeB = new LibsqlVerifierStore(':memory:');
   try {
-    const seededA1 = seedDemoQuest(storeA, '1');
-    const seededA2 = seedDemoQuest(storeA, '1');
-    const seededB = seedDemoQuest(storeB, '1');
+    const seededA1 = await seedDemoQuest(storeA, '1');
+    const seededA2 = await seedDemoQuest(storeA, '1');
+    const seededB = await seedDemoQuest(storeB, '1');
 
     assert.equal(seededA1.alreadyExisted, false);
     assert.equal(seededA2.alreadyExisted, true);
-    // Same DB preserves salt & commitment across repeated seed calls.
     assert.equal(seededA1.answerCommitHex, seededA2.answerCommitHex);
-    // Distinct DBs generate fresh runtime salts -> distinct commitments!
     assert.notEqual(seededA1.answerCommitHex, seededB.answerCommitHex);
 
-    const keyA = storeA.getQuestKey('1');
+    const keyA = await storeA.getQuestKey('1');
     assert.ok(keyA);
     assert.equal(keyA.salt.length, 32);
     const recomputed = computeAnswerCommit(
@@ -337,7 +364,7 @@ test('Demo quest seed has 10 accurate Stellar questions, runtime-generated salt,
 });
 
 test('POST /api/quests generates server-side salt, binds draft, submits on-chain txHash, and triggers reveal', async () => {
-  const store = new SqliteVerifierStore(':memory:');
+  const store = new LibsqlVerifierStore(':memory:');
   const fakeSubmitHash = 'aa'.repeat(32);
   const fakeRevealHash = 'bb'.repeat(32);
   let revealedPayload: { questId: bigint; answers: Buffer; salt: Buffer } | null =
@@ -384,7 +411,6 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // 1. Create draft quest server-side (salt omitted -> generated on server, never returned).
     const draftRes = await fetch(`${baseUrl}/api/quests`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -408,15 +434,16 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
     assert.ok(draftBody.draftId.startsWith('draft_'));
     assert.equal(draftBody.answerCommitHex.length, 64);
 
-    // 2. Bind draft to confirmed on-chain quest ID "42".
-    const bindRes = await fetch(`${baseUrl}/api/quests/${draftBody.draftId}/bind`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ questId: '42' }),
-    });
+    const bindRes = await fetch(
+      `${baseUrl}/api/quests/${draftBody.draftId}/bind`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ questId: '42' }),
+      },
+    );
     assert.equal(bindRes.status, 200);
 
-    // 3. Player signs nonce and verifies -> receives real txHash + explorerUrl.
     const player = Keypair.random();
     const { nonce } = (await (await fetch(`${baseUrl}/api/nonce`)).json()) as {
       nonce: string;
@@ -430,7 +457,7 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
         player: player.publicKey(),
         answers: ['B', 'A'],
         nonce,
-        signature: signSep43(player, msg),
+        signature: signSep53(player, msg),
       }),
     });
     assert.equal(verifyRes.status, 200);
@@ -443,7 +470,6 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
     assert.equal(verifyBody.txHash, fakeSubmitHash);
     assert.ok(verifyBody.explorerUrl.includes(fakeSubmitHash));
 
-    // 4. Trigger on-chain reveal via POST /api/quests/42/reveal.
     const revealRes = await fetch(`${baseUrl}/api/quests/42/reveal`, {
       method: 'POST',
     });
@@ -455,7 +481,11 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
     assert.equal(revealBody.txHash, fakeRevealHash);
     assert.ok(revealBody.explorerUrl.includes(fakeRevealHash));
     assert.ok(revealedPayload !== null);
-    const rev = revealedPayload as { questId: bigint; answers: Buffer; salt: Buffer };
+    const rev = revealedPayload as {
+      questId: bigint;
+      answers: Buffer;
+      salt: Buffer;
+    };
     assert.equal(rev.questId, 42n);
     assert.equal(
       computeAnswerCommit(rev.answers, rev.salt).toString('hex'),
@@ -471,7 +501,7 @@ test('POST /api/quests generates server-side salt, binds draft, submits on-chain
 
 test('Rate limiting throttles excess API calls while exempting /health and enforcing CORS', async () => {
   let currentNow = 1_700_000_000_000;
-  const store = new SqliteVerifierStore(':memory:');
+  const store = new LibsqlVerifierStore(':memory:');
   const app = createVerifierApp({
     store,
     corsOrigin: 'https://questar.example.com, http://localhost:5173',
@@ -494,7 +524,6 @@ test('Rate limiting throttles excess API calls while exempting /health and enfor
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // Allowed origin receives Access-Control-Allow-Origin header; disallowed origin does not.
     const allowedRes = await fetch(`${baseUrl}/health`, {
       headers: { Origin: 'https://questar.example.com' },
     });
@@ -510,16 +539,13 @@ test('Rate limiting throttles excess API calls while exempting /health and enfor
     assert.equal(blockedRes.status, 200);
     assert.equal(blockedRes.headers.get('access-control-allow-origin'), null);
 
-    // First two /api/nonce calls succeed; third is rate-limited with 429.
     assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
     assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
     const limited = await fetch(`${baseUrl}/api/nonce`);
     assert.equal(limited.status, 429);
 
-    // /health remains exempt even while API is throttled.
     assert.equal((await fetch(`${baseUrl}/health`)).status, 200);
 
-    // After the window advances, requests succeed again.
     currentNow += 60_001;
     assert.equal((await fetch(`${baseUrl}/api/nonce`)).status, 200);
   } finally {
