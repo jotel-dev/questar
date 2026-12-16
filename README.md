@@ -114,7 +114,7 @@ questar/
 │           ├── types.rs            # Round, RoundStatus, TokenConfig, TokenAccounting, ContractConfig
 │           ├── errors.rs           # Typed Soroban contract errors
 │           ├── events.rs           # Contract events
-│           └── test.rs             # 18 unit, auth, TTL, concurrency, and randomized invariant tests
+│           └── test.rs             # 21 unit, auth, TTL, concurrency, and randomized invariant tests
 ├── docs/                           # Deployment & transaction records
 │   ├── STAKING-DEPLOYMENT.md       # Testnet deployment, tx links & smoke test for questar-staking
 │   ├── DEPLOY.md                   # Render + Vercel + Turso deployment guide (archived build)
@@ -166,7 +166,7 @@ Planned directories to be added in upcoming phases:
 ### Soroban Staking Contract (Current — `contracts/questar/`)
 
 ```powershell
-# Run all 18 contract unit, auth, TTL, concurrency, and invariant tests
+# Run all 21 contract unit, auth, TTL, concurrency, and invariant tests
 cargo test
 
 # Run Clippy with warnings denied across all targets

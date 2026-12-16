@@ -811,6 +811,137 @@ fn test_fee_on_transfer_token_rejected() {
 }
 
 #[test]
+fn test_payout_math_no_intermediate_overflow_on_large_stakes() {
+    let env = setup_env();
+    let admin = Address::generate(&env);
+    let verifier = Address::generate(&env);
+    let player = Address::generate(&env);
+
+    let sac_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(sac_admin);
+    let token_addr = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &token_addr);
+
+    let contract_id = env.register(QuestarContract, (&admin, &verifier));
+    let client = QuestarContractClient::new(&env, &contract_id);
+
+    // max_stake exceeding i128::MAX / 2 must be rejected at configuration time.
+    assert_eq!(
+        client.try_set_token_config(&token_addr, &true, &1, &(i128::MAX / 2 + 1)),
+        Err(Ok(Error::InvalidStakeLimits))
+    );
+
+    // A stake > i128::MAX / 15 would have overflowed `stake * 15` previously,
+    // yet fits safely within `2 * stake <= i128::MAX`.
+    let huge_stake: i128 = (i128::MAX / 10) - ((i128::MAX / 10) % 10);
+    client.set_token_config(&token_addr, &true, &1, &huge_stake);
+
+    token_admin.mint(&admin, &(huge_stake * 2));
+    token_admin.mint(&player, &(huge_stake * 3));
+    client.fund_pool(&admin, &token_addr, &(huge_stake * 2));
+
+    let r_8 = client.stake(&player, &token_addr, &huge_stake);
+    assert_eq!(client.resolve(&r_8, &8), huge_stake + (huge_stake / 2));
+
+    let r_7 = client.stake(&player, &token_addr, &huge_stake);
+    assert_eq!(client.resolve(&r_7, &7), huge_stake + (huge_stake / 5));
+
+    let r_10 = client.stake(&player, &token_addr, &huge_stake);
+    assert_eq!(client.resolve(&r_10, &10), huge_stake * 2);
+}
+
+#[test]
+#[should_panic]
+fn test_verifier_rotation_rejects_old_verifier() {
+    let env = Env::default();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_700_000_000;
+        li.max_entry_ttl = 3_110_400;
+    });
+
+    let admin = Address::generate(&env);
+    let old_verifier = Address::generate(&env);
+    let new_verifier = Address::generate(&env);
+    let player = Address::generate(&env);
+
+    let sac_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(sac_admin);
+    let token_addr = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &token_addr);
+
+    let contract_id = env.register(QuestarContract, (&admin, &old_verifier));
+    let client = QuestarContractClient::new(&env, &contract_id);
+
+    env.mock_all_auths();
+    token_admin.mint(&admin, &(200 * XLM));
+    token_admin.mint(&player, &(100 * XLM));
+    client.set_token_config(&token_addr, &true, &XLM, &(50 * XLM));
+    client.fund_pool(&admin, &token_addr, &(100 * XLM));
+
+    client.set_verifier(&new_verifier);
+    assert_eq!(client.get_config().verifier, new_verifier);
+
+    let r1 = client.stake(&player, &token_addr, &(10 * XLM));
+
+    // Old verifier must no longer be authorized to resolve.
+    env.set_auths(&[]);
+    client
+        .mock_auths(&[MockAuth {
+            address: &old_verifier,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "resolve",
+                args: (r1, 10u32).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .resolve(&r1, &10);
+}
+
+#[test]
+#[should_panic]
+fn test_auth_non_player_cannot_withdraw() {
+    let env = Env::default();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_700_000_000;
+        li.max_entry_ttl = 3_110_400;
+    });
+
+    let admin = Address::generate(&env);
+    let verifier = Address::generate(&env);
+    let player = Address::generate(&env);
+    let attacker = Address::generate(&env);
+    let sac_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(sac_admin);
+    let token_addr = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &token_addr);
+
+    let contract_id = env.register(QuestarContract, (&admin, &verifier));
+    let client = QuestarContractClient::new(&env, &contract_id);
+
+    env.mock_all_auths();
+    token_admin.mint(&admin, &(200 * XLM));
+    token_admin.mint(&player, &(100 * XLM));
+    client.set_token_config(&token_addr, &true, &XLM, &(50 * XLM));
+    client.fund_pool(&admin, &token_addr, &(100 * XLM));
+    let r1 = client.stake(&player, &token_addr, &(10 * XLM));
+    client.resolve(&r1, &10);
+
+    env.set_auths(&[]);
+    client
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "withdraw",
+                args: (player.clone(), token_addr.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .withdraw(&player, &token_addr);
+}
+
+#[test]
 fn test_randomized_trace_preserves_solvency_invariant() {
     let env = setup_env();
     let f = setup(&env, XLM, 20 * XLM, 100 * XLM);

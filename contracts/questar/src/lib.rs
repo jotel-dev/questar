@@ -34,7 +34,7 @@ use soroban_sdk::{contract, contractimpl, token, Address, Env};
 use crate::errors::Error;
 use crate::events::{
     PayoutWithdrawn, PoolFunded, PoolWithdrawn, RoundOpened, RoundResolved, RoundTimedOut,
-    TokenConfigUpdated,
+    TokenConfigUpdated, VerifierUpdated,
 };
 use crate::types::{ContractConfig, Round, RoundStatus, TokenAccounting, TokenConfig};
 
@@ -49,19 +49,16 @@ pub const MAX_SCORE: u32 = 10;
 #[contract]
 pub struct QuestarContract;
 
-/// Computes the deterministic payout for `(stake, score)` using checked integer math.
+/// Computes the deterministic payout for `(stake, score)` using checked integer math
+/// without intermediate `stake * 15` or `stake * 12` overflow.
 fn compute_payout(stake: i128, score: u32) -> Result<i128, Error> {
     match score {
         10 => stake.checked_mul(2).ok_or(Error::ArithmeticOverflow),
         8 | 9 => stake
-            .checked_mul(15)
-            .ok_or(Error::ArithmeticOverflow)?
-            .checked_div(10)
+            .checked_add(stake / 2)
             .ok_or(Error::ArithmeticOverflow),
         7 => stake
-            .checked_mul(12)
-            .ok_or(Error::ArithmeticOverflow)?
-            .checked_div(10)
+            .checked_add(stake / 5)
             .ok_or(Error::ArithmeticOverflow),
         0..=6 => Ok(0),
         _ => Err(Error::InvalidScore),
@@ -132,7 +129,7 @@ impl QuestarContract {
         admin.require_auth();
         storage::bump_instance(&env);
 
-        if min_stake <= 0 || max_stake < min_stake {
+        if min_stake <= 0 || max_stake < min_stake || max_stake.checked_mul(2).is_none() {
             return Err(Error::InvalidStakeLimits);
         }
 
@@ -184,7 +181,15 @@ impl QuestarContract {
         admin.require_auth();
         storage::bump_instance(&env);
 
+        let old_verifier = storage::get_verifier(&env)?;
         storage::set_verifier(&env, &new_verifier);
+
+        VerifierUpdated {
+            old_verifier,
+            new_verifier,
+        }
+        .publish(&env);
+
         Ok(())
     }
 
@@ -427,10 +432,9 @@ impl QuestarContract {
     /// Releases the house's `1.0x` reserve back to `pool` and transfers `round.stake`
     /// directly to `round.player`.
     pub fn claim_timeout(env: Env, round_id: u64) -> Result<i128, Error> {
-        storage::bump_instance(&env);
-
         let mut round = storage::get_round(&env, round_id).ok_or(Error::RoundNotFound)?;
         round.player.require_auth();
+        storage::bump_instance(&env);
 
         if round.status != RoundStatus::Open {
             return Err(Error::RoundAlreadyClosed);

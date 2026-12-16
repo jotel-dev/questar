@@ -87,3 +87,13 @@ pub struct TokenConfigUpdated {
     pub min_stake: i128,
     pub max_stake: i128,
 }
+
+/// Emitted when the admin rotates the authorized backend verifier address.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierUpdated {
+    #[topic]
+    pub old_verifier: Address,
+    #[topic]
+    pub new_verifier: Address,
+}

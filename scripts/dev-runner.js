@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,10 +10,21 @@ const npmCmd = isWindows ? 'npm.cmd' : 'npm';
 
 const apiDir = resolve(repoRoot, 'apps', 'api');
 const apiPkg = resolve(apiDir, 'package.json');
+const rootPkgPath = resolve(repoRoot, 'package.json');
 const webViteConfig = resolve(repoRoot, 'vite.config.ts');
 
 const children = [];
 let shuttingDown = false;
+
+function hasRootScript(name) {
+  if (!existsSync(rootPkgPath)) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(rootPkgPath, 'utf8'));
+    return Boolean(pkg.scripts && typeof pkg.scripts[name] === 'string');
+  } catch {
+    return false;
+  }
+}
 
 function prefixStream(stream, label, target) {
   let buffer = '';
@@ -32,6 +43,31 @@ function prefixStream(stream, label, target) {
   });
 }
 
+function killProcessTree(child) {
+  return new Promise((resolveKill) => {
+    if (!child || child.killed || !child.pid || child.exitCode !== null) {
+      resolveKill();
+      return;
+    }
+
+    if (isWindows) {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+      });
+      killer.on('error', () => resolveKill());
+      killer.on('exit', () => resolveKill());
+      return;
+    }
+
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // Ignore already-exited child processes.
+    }
+    resolveKill();
+  });
+}
+
 function startService(label, command, args, cwd, envOverrides = {}) {
   const child = spawn(command, args, {
     cwd,
@@ -43,11 +79,18 @@ function startService(label, command, args, cwd, envOverrides = {}) {
   prefixStream(child.stdout, label, process.stdout);
   prefixStream(child.stderr, label, process.stderr);
 
+  child.on('error', (err) => {
+    if (!shuttingDown) {
+      console.error(`[dev-runner] Failed to start ${label}: ${err.message}`);
+      void shutdown(1);
+    }
+  });
+
   child.on('exit', (code, signal) => {
     if (!shuttingDown) {
       const reason = signal ? `signal ${signal}` : `exit code ${code ?? 0}`;
       console.error(`[dev-runner] ${label} stopped (${reason}). Shutting down...`);
-      shutdown(code ?? 1);
+      void shutdown(code ?? 1);
     }
   });
 
@@ -55,30 +98,29 @@ function startService(label, command, args, cwd, envOverrides = {}) {
   return child;
 }
 
-function shutdown(exitCode = 0) {
+async function shutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
 
-  for (const child of children) {
-    if (!child.killed && child.pid) {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Ignore already-exited child processes.
-      }
-    }
-  }
-
-  setTimeout(() => {
+  const fallback = setTimeout(() => {
     process.exit(exitCode);
-  }, 150);
+  }, 1500);
+  fallback.unref();
+
+  await Promise.all(children.map((child) => killProcessTree(child)));
+  clearTimeout(fallback);
+  process.exit(exitCode);
 }
 
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
+process.on('SIGINT', () => {
+  void shutdown(0);
+});
+process.on('SIGTERM', () => {
+  void shutdown(0);
+});
 
 const hasApi = existsSync(apiPkg);
-const hasWeb = existsSync(webViteConfig);
+const hasWeb = existsSync(webViteConfig) && hasRootScript('dev:web');
 
 if (!hasApi && !hasWeb) {
   console.log('[dev-runner] Neither apps/api nor the root Vite frontend is scaffolded yet.');
