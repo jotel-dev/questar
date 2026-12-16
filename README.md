@@ -18,9 +18,9 @@
 
 - **Repository & Tooling (Implemented):** MIT [`LICENSE`](LICENSE), environment template [`.env.example`](.env.example), unified local dev orchestrator [`scripts/dev-runner.js`](scripts/dev-runner.js) (API on port `3001`, frontend on port `5173`), and preserved earlier sponsor-quest prototype in [`archive/`](archive/).
 - **Non-Custodial Auth & Session Signing (Planned — Phase 4 & 5):** Freighter SEP-53 message signing with single-use nonces and 15-minute HMAC session tokens. Player secret keys (`S...`) are never requested or stored.
-- **Soroban Staking Contract (Planned — Phase 2):** Fresh Rust smart contract in `contracts/questar/` implementing `stake`, verifier-only `resolve`, `withdraw`, and `claim_timeout` (100% stake reclaim after 7,200 seconds if unresolved), enforcing the per-token accounting invariant:
-  $$\text{Contract Balance} == \text{pool} + \text{locked} + \text{owed}$$
-  and rejecting any stake the house pool cannot cover at maximum payout (`2.0x`).
+- **Soroban Staking Contract (Planned — Phase 2):** Fresh Rust smart contract in `contracts/questar/` implementing `stake`, verifier-only `resolve`, `withdraw`, and `claim_timeout` (100% stake reclaim after 7,200 seconds if unresolved), reserving each open round's full `2.0x` maximum payout from the house pool (releasing unused reserves on resolve or timeout), rejecting `resolve` after the 7,200-second timeout, and enforcing the donation-safe per-token accounting invariant:
+  $$\text{Contract Balance} \ge \text{pool} + \text{locked} + \text{owed}$$
+  so direct unsolicited token transfers cannot break accounting and concurrent open rounds can never oversubscribe the house pool.
 - **Dual Database Backend (Planned — Phase 4):** Fastify 5 + TypeScript API in `apps/api/` using embedded **PGlite** locally and PostgreSQL via `DATABASE_URL` in production, with a settlement worker queue and retry sweeper.
 - **Anti-Cheat Off-Chain Scoring (Planned — Phase 4):** Answer keys stay exclusively on the server; questions are bound to the player's on-chain `round_id`, and each round can be scored at most once.
 - **TypeScript Frontend (Planned — Phase 5):** Vite + React 19 + TypeScript application under `src/` with `src/lib/questarContract.ts` for Soroban RPC, Freighter signing, and timeout recovery.

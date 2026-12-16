@@ -10,3 +10,4 @@ test_snapshots/
 *.db
 *.db-wal
 *.db-shm
+reference/
