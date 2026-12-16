@@ -1,0 +1,17 @@
+{
+  "name": "questar",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Questar: Stake. Play. Win. — Non-custodial Web3 skill-gaming trivia on Stellar (Soroban)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-runner.js",
+    "archive:verifier:test": "npm --prefix archive/verifier test",
+    "archive:web:test": "npm --prefix archive/web test"
+  }
+}
