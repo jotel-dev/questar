@@ -91,13 +91,11 @@ Questar deploys completely on free tiers with durable persistence:
 
 1. Open the Vercel Dashboard and click **Add New…** → **Project**.
 2. Import your GitHub repository (`jotel-dev/questar`).
-3. Under **Root Directory**, click **Edit**, choose `web`, and keep **Include files outside the Root Directory in the Build Step** enabled (required so `packages/questar-bindings` is visible).
-4. Expand **Build and Output Settings** and set:
-   - **Framework Preset**: `Vite`
-   - **Install Command**: `cd ../packages/questar-bindings && npm ci --include=dev && npm run build && cd ../web && npm ci`
-   - **Build Command**: `npm run build`
+3. Under **Root Directory**, click **Edit**, choose `web`, and keep **Include files outside the Root Directory in the Build Step** enabled (required so `../packages/questar-bindings` is visible).
+4. Leave **Install Command** at the default (`npm install`). `web/vercel.json` automatically configures:
+   - **Build Command**: `npm run vercel-build` (installs and builds `../packages/questar-bindings`, then runs `tsc -b && vite build`)
    - **Output Directory**: `dist`
-   *(SPA fallback routing is configured in `web/vercel.json`.)*
+   - **SPA Rewrite**: `/(.*) -> /index.html`
 5. Expand **Environment Variables** and add:
    - `VITE_QUESTAR_CONTRACT_ID`
    - `VITE_STELLAR_RPC_URL`
