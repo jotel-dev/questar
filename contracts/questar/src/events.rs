@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address, BytesN};
 
 /// Emitted when a player stakes into a new trivia round.
 #[contractevent]
@@ -12,6 +12,15 @@ pub struct RoundOpened {
     pub stake: i128,
     pub max_payout: i128,
     pub created_at: u64,
+}
+
+/// Emitted when the verifier commits the SHA-256 hash of `(round_id, questions, answers, salt)` on-chain.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoundCommitted {
+    #[topic]
+    pub round_id: u64,
+    pub hash: BytesN<32>,
 }
 
 /// Emitted when the verifier resolves an open round before timeout.

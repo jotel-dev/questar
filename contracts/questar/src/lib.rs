@@ -1,9 +1,13 @@
 //! # Questar — Non-Custodial Skill-Gaming Trivia Contract on Stellar (Soroban)
 //!
-//! Players stake whitelisted tokens (XLM or USDC) into a trivia round backed by
-//! an on-chain house liquidity pool. Each open round reserves its full `2.0x`
-//! maximum payout in `locked` (`stake` from the player + `1.0x` reserve from
-//! `pool`), preventing concurrent rounds from oversubscribing the pool.
+//! Players stake XLM (via the configured Stellar Asset Contract) into a trivia
+//! round backed by an on-chain house liquidity pool. Each open round reserves
+//! its full `2.0x` maximum payout in `locked` (`stake` from the player + `1.0x`
+//! reserve from `pool`), preventing concurrent rounds from oversubscribing the pool.
+//!
+//! Before serving trivia questions, the verifier commits a SHA-256 hash of
+//! `(round_id, questions, correct answers, secret salt)` via [`QuestarContract::commit_round`].
+//! [`QuestarContract::resolve`] rejects any round that does not have an on-chain commitment.
 //!
 //! ## Payout Tiers
 //! - `10 / 10` -> `2.0x`
@@ -29,12 +33,12 @@ pub mod types;
 #[cfg(test)]
 mod test;
 
-use soroban_sdk::{contract, contractimpl, token, Address, Env};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env};
 
 use crate::errors::Error;
 use crate::events::{
-    PayoutWithdrawn, PoolFunded, PoolWithdrawn, RoundOpened, RoundResolved, RoundTimedOut,
-    TokenConfigUpdated, VerifierUpdated,
+    PayoutWithdrawn, PoolFunded, PoolWithdrawn, RoundCommitted, RoundOpened, RoundResolved,
+    RoundTimedOut, TokenConfigUpdated, VerifierUpdated,
 };
 use crate::types::{ContractConfig, Round, RoundStatus, TokenAccounting, TokenConfig};
 
@@ -153,7 +157,7 @@ impl QuestarContract {
 
     /// Enables or disables new stakes for an already-configured token.
     ///
-    /// Disabling a token blocks **new stakes only**; `resolve`, `withdraw`,
+    /// Disabling a token blocks **new stakes only**; `commit_round`, `resolve`, `withdraw`,
     /// `claim_timeout`, and `withdraw_pool` remain fully operational.
     pub fn set_token_allowed(env: Env, token: Address, allowed: bool) -> Result<(), Error> {
         let admin = storage::get_admin(&env)?;
@@ -347,8 +351,44 @@ impl QuestarContract {
         Ok(round_id)
     }
 
-    /// Settles an open round strictly before its 7,200-second timeout (verifier only).
+    /// Records the verifier's SHA-256 commitment hash for an open round before questions are served.
     ///
+    /// May be called once per round by the authorized verifier while `round.status == Open`
+    /// and strictly before `round.created_at + 7_200`. The hash commits to
+    /// `(round_id, questions, correct answers, secret salt)`.
+    pub fn commit_round(env: Env, round_id: u64, hash: BytesN<32>) -> Result<(), Error> {
+        let verifier = storage::get_verifier(&env)?;
+        verifier.require_auth();
+        storage::bump_instance(&env);
+
+        let round = storage::get_round(&env, round_id).ok_or(Error::RoundNotFound)?;
+        if round.status != RoundStatus::Open {
+            return Err(Error::RoundAlreadyClosed);
+        }
+
+        let now = env.ledger().timestamp();
+        let timeout_at = round
+            .created_at
+            .checked_add(TIMEOUT_SECONDS)
+            .ok_or(Error::ArithmeticOverflow)?;
+        if now >= timeout_at {
+            return Err(Error::RoundExpired);
+        }
+
+        if storage::get_round_commitment(&env, round_id).is_some() {
+            return Err(Error::RoundAlreadyCommitted);
+        }
+
+        storage::set_round_commitment(&env, round_id, &hash);
+
+        RoundCommitted { round_id, hash }.publish(&env);
+
+        Ok(())
+    }
+
+    /// Settles an open, committed round strictly before its 7,200-second timeout (verifier only).
+    ///
+    /// Rejects rounds without an on-chain commitment from [`Self::commit_round`].
     /// Computes the payout from `score` (`0..=10`), credits `owed` for the player,
     /// and releases `max_payout - payout` back to the house `pool`.
     pub fn resolve(env: Env, round_id: u64, score: u32) -> Result<i128, Error> {
@@ -368,6 +408,10 @@ impl QuestarContract {
             .ok_or(Error::ArithmeticOverflow)?;
         if now >= timeout_at {
             return Err(Error::RoundExpired);
+        }
+
+        if storage::get_round_commitment(&env, round_id).is_none() {
+            return Err(Error::RoundNotCommitted);
         }
 
         if score > MAX_SCORE {
@@ -552,6 +596,11 @@ impl QuestarContract {
     /// Returns the stored [`Round`] for `round_id`, if it exists.
     pub fn get_round(env: Env, round_id: u64) -> Option<Round> {
         storage::get_round(&env, round_id)
+    }
+
+    /// Returns the verifier's committed SHA-256 hash for `round_id`, if committed.
+    pub fn get_commitment(env: Env, round_id: u64) -> Option<BytesN<32>> {
+        storage::get_round_commitment(&env, round_id)
     }
 
     /// Returns the player's currently withdrawable payout balance for `token`.

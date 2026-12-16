@@ -7,13 +7,11 @@ use soroban_sdk::{
         Address as _, Ledger as _, MockAuth, MockAuthInvoke,
     },
     token::{Client as TokenClient, StellarAssetClient},
-    Address, Env, IntoVal,
+    Address, Bytes, BytesN, Env, IntoVal,
 };
 
 use crate::errors::Error;
-use crate::storage::{
-    DataKey, INSTANCE_TTL_EXTEND_TO, PERSISTENT_TTL_EXTEND_TO,
-};
+use crate::storage::{DataKey, INSTANCE_TTL_EXTEND_TO, PERSISTENT_TTL_EXTEND_TO};
 use crate::types::{RoundStatus, TokenAccounting};
 use crate::{QuestarContract, QuestarContractClient, TIMEOUT_SECONDS};
 
@@ -42,6 +40,24 @@ fn setup_env() -> Env {
         li.max_entry_ttl = 3_110_400;
     });
     env
+}
+
+fn sample_commitment(env: &Env, round_id: u64) -> BytesN<32> {
+    let mut preimage = Bytes::from_slice(env, b"questar:v1:round:");
+    preimage.append(&Bytes::from_slice(env, &round_id.to_be_bytes()));
+    preimage.append(&Bytes::from_slice(env, b":questions:answers:salt"));
+    env.crypto().sha256(&preimage).into()
+}
+
+fn commit_and_resolve(
+    env: &Env,
+    client: &QuestarContractClient<'_>,
+    round_id: u64,
+    score: u32,
+) -> i128 {
+    let hash = sample_commitment(env, round_id);
+    client.commit_round(&round_id, &hash);
+    client.resolve(&round_id, &score)
 }
 
 fn setup<'a>(env: &'a Env, min_stake: i128, max_stake: i128, initial_pool: i128) -> Fixture<'a> {
@@ -112,6 +128,113 @@ fn test_constructor_sets_config() {
 }
 
 #[test]
+fn test_commit_round_stores_commitment_extends_ttl_and_rejects_duplicate() {
+    let env = setup_env();
+    let f = setup(&env, XLM, 50 * XLM, 200 * XLM);
+
+    let r1 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
+    assert_eq!(f.client.get_commitment(&r1), None);
+
+    let hash = sample_commitment(&env, r1);
+    f.client.commit_round(&r1, &hash);
+    assert_eq!(f.client.get_commitment(&r1), Some(hash.clone()));
+
+    // Verify persistent TTL was extended for RoundCommitment.
+    env.as_contract(&f.contract_id, || {
+        let ttl = env
+            .storage()
+            .persistent()
+            .get_ttl(&DataKey::RoundCommitment(r1));
+        assert!(
+            ttl >= PERSISTENT_TTL_EXTEND_TO,
+            "commitment ttl {} < {}",
+            ttl,
+            PERSISTENT_TTL_EXTEND_TO
+        );
+    });
+
+    // Second commit on the same round must be rejected.
+    let other_hash = sample_commitment(&env, r1 + 999);
+    assert_eq!(
+        f.client.try_commit_round(&r1, &other_hash),
+        Err(Ok(Error::RoundAlreadyCommitted))
+    );
+    assert_eq!(f.client.get_commitment(&r1), Some(hash));
+}
+
+#[test]
+fn test_resolve_without_commitment_rejected() {
+    let env = setup_env();
+    let f = setup(&env, XLM, 50 * XLM, 200 * XLM);
+
+    let r1 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
+
+    // Uncommitted round cannot be resolved.
+    assert_eq!(
+        f.client.try_resolve(&r1, &10),
+        Err(Ok(Error::RoundNotCommitted))
+    );
+    assert_eq!(f.client.get_round(&r1).unwrap().status, RoundStatus::Open);
+
+    // Once committed, resolve succeeds normally.
+    let hash = sample_commitment(&env, r1);
+    f.client.commit_round(&r1, &hash);
+    assert_eq!(f.client.resolve(&r1, &10), 20 * XLM);
+    assert_eq!(
+        f.client.get_round(&r1).unwrap().status,
+        RoundStatus::Resolved
+    );
+    assert_solvency_invariant(&f);
+}
+
+#[test]
+fn test_commit_round_rejected_after_timeout_and_on_closed_round() {
+    let env = setup_env();
+    let f = setup(&env, XLM, 50 * XLM, 200 * XLM);
+
+    let r_resolved = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
+    let r_uncommitted_timeout = f.client.stake(&f.player2, &f.token_addr, &(10 * XLM));
+    let r_committed_timeout = f.client.stake(&f.player3, &f.token_addr, &(10 * XLM));
+
+    let h_resolved = sample_commitment(&env, r_resolved);
+    f.client.commit_round(&r_resolved, &h_resolved);
+    assert_eq!(f.client.resolve(&r_resolved, &8), 15 * XLM);
+
+    // Committing on an already-resolved round is rejected.
+    assert_eq!(
+        f.client.try_commit_round(&r_resolved, &h_resolved),
+        Err(Ok(Error::RoundAlreadyClosed))
+    );
+
+    // Commit r_committed_timeout before timeout, leave r_uncommitted_timeout uncommitted.
+    let h_ct = sample_commitment(&env, r_committed_timeout);
+    f.client.commit_round(&r_committed_timeout, &h_ct);
+
+    // Advance to exact 7,200-second timeout boundary.
+    env.ledger().with_mut(|li| {
+        li.timestamp += TIMEOUT_SECONDS;
+    });
+
+    // Committing after timeout is rejected.
+    let h_late = sample_commitment(&env, r_uncommitted_timeout);
+    assert_eq!(
+        f.client.try_commit_round(&r_uncommitted_timeout, &h_late),
+        Err(Ok(Error::RoundExpired))
+    );
+
+    // Both uncommitted and committed open rounds remain eligible for 100% timeout refund.
+    assert_eq!(f.client.claim_timeout(&r_uncommitted_timeout), 10 * XLM);
+    assert_eq!(f.client.claim_timeout(&r_committed_timeout), 10 * XLM);
+
+    // Committing on a timed-out round is rejected as closed.
+    assert_eq!(
+        f.client.try_commit_round(&r_uncommitted_timeout, &h_late),
+        Err(Ok(Error::RoundAlreadyClosed))
+    );
+    assert_solvency_invariant(&f);
+}
+
+#[test]
 fn test_payout_tiers_release_unused_reserve_and_withdraw() {
     let env = setup_env();
     let initial_pool = 1_000 * XLM;
@@ -127,7 +250,7 @@ fn test_payout_tiers_release_unused_reserve_and_withdraw() {
             owed: 0,
         }
     );
-    let p1 = f.client.resolve(&r1, &10);
+    let p1 = commit_and_resolve(&env, &f.client, r1, 10);
     assert_eq!(p1, 20 * XLM);
     assert_eq!(
         f.client.get_accounting(&f.token_addr),
@@ -140,31 +263,32 @@ fn test_payout_tiers_release_unused_reserve_and_withdraw() {
 
     // 9/10 -> 1.5x (stake 10, payout 15, released 5)
     let r2 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let p2 = f.client.resolve(&r2, &9);
+    let p2 = commit_and_resolve(&env, &f.client, r2, 9);
     assert_eq!(p2, 15 * XLM);
 
     // 8/10 -> 1.5x (stake 10, payout 15, released 5)
     let r3 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let p3 = f.client.resolve(&r3, &8);
+    let p3 = commit_and_resolve(&env, &f.client, r3, 8);
     assert_eq!(p3, 15 * XLM);
 
     // 7/10 -> 1.2x (stake 10, payout 12, released 8)
     let r4 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let p4 = f.client.resolve(&r4, &7);
+    let p4 = commit_and_resolve(&env, &f.client, r4, 7);
     assert_eq!(p4, 12 * XLM);
 
     // 6/10 -> 0.0x (stake 10, payout 0, released 20 -> pool gains +10 net)
     let r5 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let p5 = f.client.resolve(&r5, &6);
+    let p5 = commit_and_resolve(&env, &f.client, r5, 6);
     assert_eq!(p5, 0);
 
     // 0/10 -> 0.0x (stake 10, payout 0, released 20 -> pool gains +10 net)
     let r6 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let p6 = f.client.resolve(&r6, &0);
+    let p6 = commit_and_resolve(&env, &f.client, r6, 0);
     assert_eq!(p6, 0);
 
-    // Invalid score > 10 rejected
+    // Invalid score > 10 rejected even after commit
     let r7 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
+    f.client.commit_round(&r7, &sample_commitment(&env, r7));
     assert_eq!(f.client.try_resolve(&r7, &11), Err(Ok(Error::InvalidScore)));
     // Round 7 is still open and can still be resolved cleanly
     assert_eq!(f.client.resolve(&r7, &5), 0);
@@ -274,7 +398,7 @@ fn test_concurrent_stakes_on_small_pool() {
     );
 
     // Resolving r1 at score 7 (1.2x = 8.4 XLM) releases 14 - 8.4 = 5.6 XLM back to pool.
-    let payout1 = f.client.resolve(&r1, &7);
+    let payout1 = commit_and_resolve(&env, &f.client, r1, 7);
     assert_eq!(payout1, 84_000_000);
     assert_eq!(
         f.client.get_accounting(&f.token_addr),
@@ -316,11 +440,11 @@ fn test_direct_token_transfer_does_not_break_accounting() {
     assert_eq!(f.token.balance(&f.contract_id), 350 * XLM);
     assert_eq!(f.client.get_accounting(&f.token_addr).pool, 100 * XLM);
 
-    // Stake, resolve, withdraw, timeout, and withdraw_pool must all keep working cleanly.
+    // Stake, commit, resolve, withdraw, timeout, and withdraw_pool must all keep working cleanly.
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(20 * XLM));
     let r2 = f.client.stake(&f.player2, &f.token_addr, &(10 * XLM));
 
-    assert_eq!(f.client.resolve(&r1, &10), 40 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r1, 10), 40 * XLM);
     assert_eq!(f.client.withdraw(&f.player1, &f.token_addr), 40 * XLM);
 
     env.ledger().with_mut(|li| {
@@ -339,7 +463,7 @@ fn test_double_resolve_rejected() {
     let f = setup(&env, XLM, 50 * XLM, 100 * XLM);
 
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    assert_eq!(f.client.resolve(&r1, &10), 20 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r1, 10), 20 * XLM);
 
     // Second resolve must fail and leave accounting untouched.
     assert_eq!(
@@ -361,6 +485,8 @@ fn test_resolve_rejected_at_and_after_timeout_and_timeout_refund_works() {
 
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(15 * XLM));
     let r2 = f.client.stake(&f.player2, &f.token_addr, &(10 * XLM));
+    f.client.commit_round(&r1, &sample_commitment(&env, r1));
+    f.client.commit_round(&r2, &sample_commitment(&env, r2));
 
     // 1 second before timeout: claim_timeout rejected, resolve still allowed.
     env.ledger().with_mut(|li| {
@@ -376,25 +502,22 @@ fn test_resolve_rejected_at_and_after_timeout_and_timeout_refund_works() {
     env.ledger().with_mut(|li| {
         li.timestamp += 1;
     });
-    assert_eq!(
-        f.client.try_resolve(&r1, &0),
-        Err(Ok(Error::RoundExpired))
-    );
+    assert_eq!(f.client.try_resolve(&r1, &0), Err(Ok(Error::RoundExpired)));
 
     // Past timeout: resolve still rejected, while player1 reclaims 100% of stake.
     env.ledger().with_mut(|li| {
         li.timestamp += 600;
     });
-    assert_eq!(
-        f.client.try_resolve(&r1, &10),
-        Err(Ok(Error::RoundExpired))
-    );
+    assert_eq!(f.client.try_resolve(&r1, &10), Err(Ok(Error::RoundExpired)));
 
     let p1_before = f.token.balance(&f.player1);
     let refund = f.client.claim_timeout(&r1);
     assert_eq!(refund, 15 * XLM);
     assert_eq!(f.token.balance(&f.player1), p1_before + 15 * XLM);
-    assert_eq!(f.client.get_round(&r1).unwrap().status, RoundStatus::TimedOut);
+    assert_eq!(
+        f.client.get_round(&r1).unwrap().status,
+        RoundStatus::TimedOut
+    );
 
     // Cannot resolve or refund again after timeout refund.
     assert_eq!(
@@ -424,7 +547,7 @@ fn test_disabling_token_blocks_new_stakes_only() {
     let r_to_resolve = f.client.stake(&f.player2, &f.token_addr, &(10 * XLM));
     let r_to_timeout = f.client.stake(&f.player3, &f.token_addr, &(10 * XLM));
 
-    assert_eq!(f.client.resolve(&r_resolved, &10), 20 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r_resolved, 10), 20 * XLM);
 
     // Admin disables the token.
     f.client.set_token_allowed(&f.token_addr, &false);
@@ -436,8 +559,11 @@ fn test_disabling_token_blocks_new_stakes_only() {
         Err(Ok(Error::TokenNotAllowed))
     );
 
-    // 2. Resolving an existing open round still works.
-    assert_eq!(f.client.resolve(&r_to_resolve, &8), 15 * XLM);
+    // 2. Committing and resolving an existing open round still works.
+    assert_eq!(
+        commit_and_resolve(&env, &f.client, r_to_resolve, 8),
+        15 * XLM
+    );
 
     // 3. Withdrawing owed payouts still works.
     assert_eq!(f.client.withdraw(&f.player1, &f.token_addr), 20 * XLM);
@@ -460,19 +586,22 @@ fn test_one_open_round_per_player_per_token_cleared_on_resolve() {
     let env = setup_env();
     let f = setup(&env, XLM, 50 * XLM, 200 * XLM);
 
-    // Register a second token (USDC) to verify the limit is per-player per-token.
-    let usdc_admin_addr = Address::generate(&env);
-    let usdc_sac = env.register_stellar_asset_contract_v2(usdc_admin_addr);
-    let usdc_addr = usdc_sac.address();
-    let usdc_admin = StellarAssetClient::new(&env, &usdc_addr);
-    usdc_admin.mint(&f.admin, &(200 * XLM));
-    usdc_admin.mint(&f.player1, &(100 * XLM));
+    // Register a second token to verify the open-round limit is scoped per-player per-token.
+    let token2_admin_addr = Address::generate(&env);
+    let token2_sac = env.register_stellar_asset_contract_v2(token2_admin_addr);
+    let token2_addr = token2_sac.address();
+    let token2_admin = StellarAssetClient::new(&env, &token2_addr);
+    token2_admin.mint(&f.admin, &(200 * XLM));
+    token2_admin.mint(&f.player1, &(100 * XLM));
     f.client
-        .set_token_config(&usdc_addr, &true, &XLM, &(50 * XLM));
-    f.client.fund_pool(&f.admin, &usdc_addr, &(100 * XLM));
+        .set_token_config(&token2_addr, &true, &XLM, &(50 * XLM));
+    f.client.fund_pool(&f.admin, &token2_addr, &(100 * XLM));
 
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    assert_eq!(f.client.get_active_round(&f.player1, &f.token_addr), Some(r1));
+    assert_eq!(
+        f.client.get_active_round(&f.player1, &f.token_addr),
+        Some(r1)
+    );
 
     // Second open round for the same (player, token) is rejected.
     assert_eq!(
@@ -481,15 +610,21 @@ fn test_one_open_round_per_player_per_token_cleared_on_resolve() {
     );
 
     // Same player can still open a round in a different token.
-    let r_usdc = f.client.stake(&f.player1, &usdc_addr, &(10 * XLM));
-    assert_eq!(f.client.get_active_round(&f.player1, &usdc_addr), Some(r_usdc));
+    let r_token2 = f.client.stake(&f.player1, &token2_addr, &(10 * XLM));
+    assert_eq!(
+        f.client.get_active_round(&f.player1, &token2_addr),
+        Some(r_token2)
+    );
 
     // Resolving r1 clears the active round slot so player1 can stake again in XLM.
-    assert_eq!(f.client.resolve(&r1, &9), 15 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r1, 9), 15 * XLM);
     assert_eq!(f.client.get_active_round(&f.player1, &f.token_addr), None);
 
     let r2 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    assert_eq!(f.client.get_active_round(&f.player1, &f.token_addr), Some(r2));
+    assert_eq!(
+        f.client.get_active_round(&f.player1, &f.token_addr),
+        Some(r2)
+    );
     assert_solvency_invariant(&f);
 }
 
@@ -499,7 +634,10 @@ fn test_one_open_round_per_player_per_token_cleared_on_timeout() {
     let f = setup(&env, XLM, 50 * XLM, 200 * XLM);
 
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    assert_eq!(f.client.get_active_round(&f.player1, &f.token_addr), Some(r1));
+    assert_eq!(
+        f.client.get_active_round(&f.player1, &f.token_addr),
+        Some(r1)
+    );
 
     assert_eq!(
         f.client.try_stake(&f.player1, &f.token_addr, &(5 * XLM)),
@@ -515,7 +653,10 @@ fn test_one_open_round_per_player_per_token_cleared_on_timeout() {
 
     // Player1 can open a fresh round in the same token after timeout refund.
     let r2 = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    assert_eq!(f.client.get_active_round(&f.player1, &f.token_addr), Some(r2));
+    assert_eq!(
+        f.client.get_active_round(&f.player1, &f.token_addr),
+        Some(r2)
+    );
     assert_solvency_invariant(&f);
 }
 
@@ -540,7 +681,7 @@ fn test_ttl_extended_for_instance_rounds_accounting_and_owed() {
         );
     });
 
-    assert_eq!(f.client.resolve(&r1, &10), 20 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r1, 10), 20 * XLM);
 
     env.as_contract(&f.contract_id, || {
         let instance_ttl = env.storage().instance().get_ttl();
@@ -590,7 +731,7 @@ fn test_withdraw_pool_cannot_touch_locked_or_owed() {
 
     let r1 = f.client.stake(&f.player1, &f.token_addr, &(30 * XLM));
     let r2 = f.client.stake(&f.player2, &f.token_addr, &(20 * XLM));
-    assert_eq!(f.client.resolve(&r2, &10), 40 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r2, 10), 40 * XLM);
     // pool = 100 - 30 - 20 = 50, locked = 60, owed = 40
 
     assert_eq!(
@@ -600,42 +741,85 @@ fn test_withdraw_pool_cannot_touch_locked_or_owed() {
     assert_eq!(f.client.withdraw_pool(&f.token_addr, &(50 * XLM)), 0);
 
     // Both r1 (locked) and player2 (owed) remain completely solvent.
-    assert_eq!(f.client.resolve(&r1, &10), 60 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r1, 10), 60 * XLM);
     assert_eq!(f.client.withdraw(&f.player1, &f.token_addr), 60 * XLM);
     assert_eq!(f.client.withdraw(&f.player2, &f.token_addr), 40 * XLM);
     assert_solvency_invariant(&f);
 }
 
 #[test]
-fn test_multi_token_isolation_xlm_and_usdc() {
+fn test_multi_token_isolation() {
     let env = setup_env();
     let f = setup(&env, XLM, 50 * XLM, 100 * XLM);
 
-    let usdc_admin_addr = Address::generate(&env);
-    let usdc_sac = env.register_stellar_asset_contract_v2(usdc_admin_addr);
-    let usdc_addr = usdc_sac.address();
-    let usdc = TokenClient::new(&env, &usdc_addr);
-    let usdc_admin = StellarAssetClient::new(&env, &usdc_addr);
+    let token2_admin_addr = Address::generate(&env);
+    let token2_sac = env.register_stellar_asset_contract_v2(token2_admin_addr);
+    let token2_addr = token2_sac.address();
+    let token2 = TokenClient::new(&env, &token2_addr);
+    let token2_admin = StellarAssetClient::new(&env, &token2_addr);
 
-    usdc_admin.mint(&f.admin, &(500 * XLM));
-    usdc_admin.mint(&f.player1, &(100 * XLM));
+    token2_admin.mint(&f.admin, &(500 * XLM));
+    token2_admin.mint(&f.player1, &(100 * XLM));
     f.client
-        .set_token_config(&usdc_addr, &true, &(2 * XLM), &(20 * XLM));
-    f.client.fund_pool(&f.admin, &usdc_addr, &(50 * XLM));
+        .set_token_config(&token2_addr, &true, &(2 * XLM), &(20 * XLM));
+    f.client.fund_pool(&f.admin, &token2_addr, &(50 * XLM));
 
     let r_xlm = f.client.stake(&f.player1, &f.token_addr, &(10 * XLM));
-    let r_usdc = f.client.stake(&f.player1, &usdc_addr, &(5 * XLM));
+    let r_token2 = f.client.stake(&f.player1, &token2_addr, &(5 * XLM));
 
-    assert_eq!(f.client.resolve(&r_xlm, &10), 20 * XLM);
-    assert_eq!(f.client.resolve(&r_usdc, &7), 6 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r_xlm, 10), 20 * XLM);
+    assert_eq!(commit_and_resolve(&env, &f.client, r_token2, 7), 6 * XLM);
 
     assert_eq!(f.client.get_owed(&f.player1, &f.token_addr), 20 * XLM);
-    assert_eq!(f.client.get_owed(&f.player1, &usdc_addr), 6 * XLM);
+    assert_eq!(f.client.get_owed(&f.player1, &token2_addr), 6 * XLM);
 
-    assert_eq!(f.client.withdraw(&f.player1, &usdc_addr), 6 * XLM);
+    assert_eq!(f.client.withdraw(&f.player1, &token2_addr), 6 * XLM);
     assert_eq!(f.client.get_owed(&f.player1, &f.token_addr), 20 * XLM);
-    assert_eq!(usdc.balance(&f.contract_id), 49 * XLM);
+    assert_eq!(token2.balance(&f.contract_id), 49 * XLM);
     assert_solvency_invariant(&f);
+}
+
+#[test]
+#[should_panic]
+fn test_auth_non_verifier_cannot_commit_round() {
+    let env = Env::default();
+    env.ledger().with_mut(|li| {
+        li.timestamp = 1_700_000_000;
+        li.max_entry_ttl = 3_110_400;
+    });
+
+    let admin = Address::generate(&env);
+    let verifier = Address::generate(&env);
+    let player = Address::generate(&env);
+    let sac_admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(sac_admin);
+    let token_addr = sac.address();
+    let token_admin = StellarAssetClient::new(&env, &token_addr);
+
+    let contract_id = env.register(QuestarContract, (&admin, &verifier));
+    let client = QuestarContractClient::new(&env, &contract_id);
+
+    env.mock_all_auths();
+    token_admin.mint(&admin, &(200 * XLM));
+    token_admin.mint(&player, &(100 * XLM));
+    client.set_token_config(&token_addr, &true, &XLM, &(50 * XLM));
+    client.fund_pool(&admin, &token_addr, &(100 * XLM));
+    let r1 = client.stake(&player, &token_addr, &(10 * XLM));
+    let hash = sample_commitment(&env, r1);
+
+    // Mock auth only for `player`, NOT `verifier`: must panic on require_auth().
+    env.set_auths(&[]);
+    client
+        .mock_auths(&[MockAuth {
+            address: &player,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "commit_round",
+                args: (r1, hash.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .commit_round(&r1, &hash);
 }
 
 #[test]
@@ -664,6 +848,7 @@ fn test_auth_non_verifier_cannot_resolve() {
     client.set_token_config(&token_addr, &true, &XLM, &(50 * XLM));
     client.fund_pool(&admin, &token_addr, &(100 * XLM));
     let r1 = client.stake(&player, &token_addr, &(10 * XLM));
+    client.commit_round(&r1, &sample_commitment(&env, r1));
 
     // Mock auth only for `player`, NOT `verifier`: must panic on require_auth().
     env.set_auths(&[]);
@@ -841,13 +1026,19 @@ fn test_payout_math_no_intermediate_overflow_on_large_stakes() {
     client.fund_pool(&admin, &token_addr, &(huge_stake * 2));
 
     let r_8 = client.stake(&player, &token_addr, &huge_stake);
-    assert_eq!(client.resolve(&r_8, &8), huge_stake + (huge_stake / 2));
+    assert_eq!(
+        commit_and_resolve(&env, &client, r_8, 8),
+        huge_stake + (huge_stake / 2)
+    );
 
     let r_7 = client.stake(&player, &token_addr, &huge_stake);
-    assert_eq!(client.resolve(&r_7, &7), huge_stake + (huge_stake / 5));
+    assert_eq!(
+        commit_and_resolve(&env, &client, r_7, 7),
+        huge_stake + (huge_stake / 5)
+    );
 
     let r_10 = client.stake(&player, &token_addr, &huge_stake);
-    assert_eq!(client.resolve(&r_10, &10), huge_stake * 2);
+    assert_eq!(commit_and_resolve(&env, &client, r_10, 10), huge_stake * 2);
 }
 
 #[test]
@@ -882,6 +1073,7 @@ fn test_verifier_rotation_rejects_old_verifier() {
     assert_eq!(client.get_config().verifier, new_verifier);
 
     let r1 = client.stake(&player, &token_addr, &(10 * XLM));
+    client.commit_round(&r1, &sample_commitment(&env, r1));
 
     // Old verifier must no longer be authorized to resolve.
     env.set_auths(&[]);
@@ -925,7 +1117,7 @@ fn test_auth_non_player_cannot_withdraw() {
     client.set_token_config(&token_addr, &true, &XLM, &(50 * XLM));
     client.fund_pool(&admin, &token_addr, &(100 * XLM));
     let r1 = client.stake(&player, &token_addr, &(10 * XLM));
-    client.resolve(&r1, &10);
+    commit_and_resolve(&env, &client, r1, 10);
 
     env.set_auths(&[]);
     client
@@ -949,7 +1141,9 @@ fn test_randomized_trace_preserves_solvency_invariant() {
 
     let mut seed: u64 = 0x5EED_CAFE_1234_5678;
     let mut next_rand = || {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         seed
     };
 
@@ -957,7 +1151,7 @@ fn test_randomized_trace_preserves_solvency_invariant() {
     let mut open_len: usize = 0;
 
     for _step in 0..80 {
-        let action = next_rand() % 6;
+        let action = next_rand() % 7;
         let player = &players[(next_rand() as usize) % players.len()];
 
         match action {
@@ -971,19 +1165,30 @@ fn test_randomized_trace_preserves_solvency_invariant() {
                     }
                 }
             }
-            // Resolve an open round
+            // Commit an open round
             2 => {
                 if open_len > 0 {
                     let idx = (next_rand() as usize) % open_len;
                     let round_id = open_rounds[idx];
+                    let _ = f
+                        .client
+                        .try_commit_round(&round_id, &sample_commitment(&env, round_id));
+                }
+            }
+            // Resolve an open round (may fail if uncommitted or expired)
+            3 => {
+                if open_len > 0 {
+                    let idx = (next_rand() as usize) % open_len;
+                    let round_id = open_rounds[idx];
                     let score = (next_rand() % 11) as u32;
-                    let _ = f.client.try_resolve(&round_id, &score);
-                    open_rounds[idx] = open_rounds[open_len - 1];
-                    open_len -= 1;
+                    if f.client.try_resolve(&round_id, &score).is_ok() {
+                        open_rounds[idx] = open_rounds[open_len - 1];
+                        open_len -= 1;
+                    }
                 }
             }
             // Advance clock and attempt timeout claim
-            3 => {
+            4 => {
                 let dt = (next_rand() % 4_000) + 1_000;
                 env.ledger().with_mut(|li| li.timestamp += dt);
                 if open_len > 0 {
@@ -996,7 +1201,7 @@ fn test_randomized_trace_preserves_solvency_invariant() {
                 }
             }
             // Withdraw owed
-            4 => {
+            5 => {
                 let _ = f.client.try_withdraw(player, &f.token_addr);
             }
             // Random donation or pool top-up

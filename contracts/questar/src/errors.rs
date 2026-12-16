@@ -37,4 +37,8 @@ pub enum Error {
     InvariantViolation = 15,
     /// Player already has an open round for this token.
     ActiveRoundExists = 16,
+    /// A commitment hash has already been recorded for this round.
+    RoundAlreadyCommitted = 17,
+    /// Cannot resolve a round before the verifier commits the question/answer hash on-chain.
+    RoundNotCommitted = 18,
 }

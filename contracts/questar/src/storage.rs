@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, Env};
+use soroban_sdk::{contracttype, Address, BytesN, Env};
 
 use crate::errors::Error;
 use crate::types::{Round, TokenAccounting, TokenConfig};
@@ -32,6 +32,8 @@ pub enum DataKey {
     PlayerOwed(Address, Address),
     /// Persistent: currently open `round_id` keyed by `(player, token)`.
     ActiveRound(Address, Address),
+    /// Persistent: verifier's SHA-256 commitment hash keyed by `round_id`.
+    RoundCommitment(u64),
 }
 
 /// Extends the contract instance TTL so global config and token policies remain live.
@@ -156,4 +158,16 @@ pub fn set_active_round(env: &Env, player: &Address, token: &Address, round_id: 
 pub fn clear_active_round(env: &Env, player: &Address, token: &Address) {
     let key = DataKey::ActiveRound(player.clone(), token.clone());
     env.storage().persistent().remove(&key);
+}
+
+pub fn get_round_commitment(env: &Env, round_id: u64) -> Option<BytesN<32>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::RoundCommitment(round_id))
+}
+
+pub fn set_round_commitment(env: &Env, round_id: u64, hash: &BytesN<32>) {
+    let key = DataKey::RoundCommitment(round_id);
+    env.storage().persistent().set(&key, hash);
+    bump_persistent(env, &key);
 }
