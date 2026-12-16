@@ -1,6 +1,16 @@
 # Render Blueprint for Questar Verifier (Stellar Testnet)
-# Persistent disk is REQUIRED so SQLite retains runtime-generated quest salts,
-# answer keys, and consumed single-use nonces across restarts and redeploys.
+#
+# Notes:
+# - rootDir is intentionally omitted (defaults to repo root) so buildCommand
+#   can build `packages/questar-bindings` before `verifier`.
+# - `--include=dev --ignore-scripts` is required on `npm ci`:
+#   1) `--include=dev` installs `tsc` & `@types/*` even when `NODE_ENV=production`.
+#   2) `--ignore-scripts` prevents npm 11 `npm ci` from triggering a spurious
+#      `node-gyp rebuild` on `better-sqlite3@13.2.0` (which sets `gypfile: false`
+#      and ships prebuilt N-API binaries directly inside its tarball).
+# - A Persistent Disk requires a paid Render instance (Starter, $7/mo + $0.25/GB/mo).
+#   SQLite requires this disk so runtime-generated quest salts, answer keys, and
+#   consumed single-use nonces survive restarts and redeploys.
 services:
   - type: web
     name: questar-verifier
@@ -8,18 +18,20 @@ services:
     plan: starter
     healthCheckPath: /health
     buildCommand: >-
-      cd packages/questar-bindings && npm ci && npm run build &&
-      cd ../../verifier && npm ci && npm run build
+      cd packages/questar-bindings && npm ci --include=dev --ignore-scripts && npm run build &&
+      cd ../../verifier && npm ci --include=dev --ignore-scripts && npm run build
     startCommand: cd verifier && npm start
     disk:
       name: questar-verifier-sqlite
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: PORT
-        value: "8787"
+        value: "10000"
       - key: VERIFIER_DB_PATH
         value: /var/data/questar-verifier.db
       - key: STELLAR_RPC_URL
