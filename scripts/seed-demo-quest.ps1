@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Creates a live 14-day Stellar Testnet demo quest from verifier/data/demo-quest.seed.json.
 
