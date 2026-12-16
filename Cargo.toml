@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = []
+members = ["contracts/questar"]
 exclude = ["archive"]
 
 [workspace.dependencies]
