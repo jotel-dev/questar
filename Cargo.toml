@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["contracts/questar"]
+members = []
+exclude = ["archive"]
 
 [workspace.dependencies]
 soroban-sdk = "30.0.0"

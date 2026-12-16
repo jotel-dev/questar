@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Creates a live 14-day Stellar Testnet demo quest from verifier/data/demo-quest.seed.json.
+    Creates a live 14-day Stellar Testnet demo quest from archive/verifier/data/demo-quest.seed.json.
 
 .DESCRIPTION
     Seeds the 10-question Stellar Protocol 30 demo quest on the deployed Questar
@@ -20,7 +20,7 @@ param(
     [string]$Network = "testnet",
     [string]$SponsorAlias = "sponsor",
     [string]$VerifierAlias = "verifier",
-    [string]$DbPath = "verifier\data\questar-verifier.db",
+    [string]$DbPath = "archive\verifier\data\questar-verifier.db",
     [string]$VerifierUrl = "",
     [int]$DeadlineDays = 14,
     [long]$RewardPerPassStroops = 10000000,
@@ -71,8 +71,8 @@ import { resolve } from 'node:path';
 const root = process.env.QUESTAR_ROOT;
 const dbUrl = process.env.TURSO_DATABASE_URL || ('file:' + process.env.QUESTAR_DB_PATH);
 const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
-const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
-const { seedDemoQuest } = await import(pathToFileURL(resolve(root, 'verifier/dist/seed.js')).href);
+const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'archive/verifier/dist/db.js')).href);
+const { seedDemoQuest } = await import(pathToFileURL(resolve(root, 'archive/verifier/dist/seed.js')).href);
 const store = new LibsqlVerifierStore({ url: dbUrl, authToken });
 try {
   const draftId = 'draft_' + randomBytes(8).toString('hex');
@@ -92,7 +92,7 @@ try {
     $env:QUESTAR_DB_PATH = $resolvedDb
     $nodeOut = & node --input-type=module -e $seedScript
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to seed draft in local SQLite DB (ensure 'cd verifier; npm run build' has been run)."
+        throw "Failed to seed draft in local SQLite DB (ensure 'cd archive/verifier; npm run build' has been run)."
     }
     $seedInfo = $nodeOut | ConvertFrom-Json
     $draftId = $seedInfo.draftId
@@ -179,7 +179,7 @@ const dbUrl = process.env.TURSO_DATABASE_URL || ('file:' + process.env.QUESTAR_D
 const authToken = process.env.TURSO_AUTH_TOKEN || undefined;
 const draftId = process.env.QUESTAR_DRAFT_ID;
 const questId = process.env.QUESTAR_QUEST_ID;
-const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'verifier/dist/db.js')).href);
+const { LibsqlVerifierStore } = await import(pathToFileURL(resolve(root, 'archive/verifier/dist/db.js')).href);
 const store = new LibsqlVerifierStore({ url: dbUrl, authToken });
 try {
   const bound = await store.bindDraftQuest(draftId, questId);

@@ -5,7 +5,7 @@
 #
 # Notes:
 # - rootDir is intentionally omitted (defaults to repo root) so buildCommand
-#   can build `packages/questar-bindings` before `verifier`.
+#   can build `archive/packages/questar-bindings` before `archive/verifier`.
 # - `--include=dev` is required on `npm ci` because `NODE_ENV=production` is set
 #   and `tsc` / `@types/*` live in devDependencies.
 services:
@@ -15,9 +15,9 @@ services:
     plan: free
     healthCheckPath: /health
     buildCommand: >-
-      cd packages/questar-bindings && npm ci --include=dev && npm run build &&
+      cd archive/packages/questar-bindings && npm ci --include=dev && npm run build &&
       cd ../../verifier && npm ci --include=dev && npm run build
-    startCommand: cd verifier && npm start
+    startCommand: cd archive/verifier && npm start
     envVars:
       - key: NODE_VERSION
         value: "22"
