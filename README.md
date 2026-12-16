@@ -1,6 +1,6 @@
 # Questar — Stake. Play. Win.
 
-> **Non-custodial XLM skill-gaming trivia on [Stellar](https://stellar.org)** (built during the Dec 14–29, 2026 hackathon window). Players stake **XLM**, answer 10 timed trivia questions backed by an on-chain SHA-256 commitment, and claim progressive payouts directly from a **Soroban smart contract**.
+> **Non-custodial XLM skill-gaming trivia on [Stellar](https://stellar.org)** (built during the Dec 14–29, 2026 hackathon window). The Soroban staking contract is live on Stellar Testnet; interactive trivia gameplay (API and web UI) is **planned** for Phases 4–5.
 
 > **Security & Testnet Notice:** Questar targets the **Stellar Testnet** only for testing, evaluation, and demonstration purposes. All smart contracts (current and archived) are **unaudited** — do not use real mainnet funds. No private keys or secrets (`S...`) are ever stored or committed to this repository.
 
@@ -8,10 +8,12 @@
 
 ## What Questar Does & Who It Is For
 
-- **What it does:** Questar is a non-custodial trivia game on Stellar Testnet where players stake native **XLM** (`1–10 XLM`) into a Soroban smart contract backed by a house liquidity pool. Before questions are served, the verifier commits a SHA-256 hash of `(round_id, questions, correct answers, secret salt)` on-chain (`commit_round`). Players who score 7–10 out of 10 earn progressive payouts (`1.2x` to `2.0x`) withdrawable directly from the contract (`withdraw`). If a round goes unresolved for 7,200 seconds (2 hours), the player can reclaim 100% of their stake directly on-chain (`claim_timeout`).
+- **What it does:** Questar is a non-custodial XLM trivia platform on Stellar Testnet.
+  - **Built today (Phases 1–3):** A deployed Soroban staking smart contract (`contracts/questar/`) backed by an XLM house liquidity pool (`1–10 XLM` stakes). It enforces upfront `2.0x` reserve locking, one open round per wallet, verifier-only `commit_round(round_id, hash)` before `resolve(round_id, score)`, progressive payouts (`1.2x` to `2.0x`) via `withdraw`, and 100% stake recovery via `claim_timeout` after 7,200 seconds.
+  - **Planned (Phases 4–5 — not built yet):** Interactive 10-question timed trivia gameplay across 4 categories (Mathematics, Geography, History, General Knowledge), Freighter SEP-53 sessions, commit-before-serve question delivery, post-resolve commitment reveal, Daily Challenge, Practice Mode, and the Vite + React 19 + TypeScript web app.
 - **Who it is for:**
-  - **Players on Stellar Testnet** who want fast, skill-based trivia with transparent on-chain payouts, post-round commitment verification, and non-custodial timeout protection (wallet keys never leave Freighter).
-  - **Hackathon judges & Stellar/Soroban developers** evaluating commit-reveal fairness, upfront `2.0x` reserve solvency accounting, and timeout recovery patterns on Soroban.
+  - **Players on Stellar Testnet** *(once Phases 4–5 ship)* who want fast, skill-based XLM trivia with verifiable commit-reveal scoring and non-custodial timeout protection.
+  - **Hackathon judges & Stellar/Soroban developers** *(today)* evaluating the live Soroban staking contract, upfront `2.0x` reserve solvency accounting, `commit_round` enforcement, and timeout recovery.
 
 ---
 
@@ -113,13 +115,13 @@ where `canonical_json` is a compact UTF-8 JSON string (no extra whitespace, exac
 
 ---
 
-## Game Modes & Payouts
+## Game Modes & Payouts *(Gameplay Planned — Phases 4–5)*
 
 | Game Mode | Mechanics | Status |
 | :--- | :--- | :--- |
-| **Stake & Win** | Stake **XLM** (`1–10 XLM`), pick a category (Mathematics, Geography, History, General Knowledge), and answer 10 timed questions. | Contract live (Phase 2–3); API & UI planned (Phase 4–5) |
-| **Daily Challenge** | Synchronized set of 10 daily questions competing on a global leaderboard. | Planned (Phase 4–5) |
-| **Practice Mode** | Free-play mode with no wallet popups or on-chain transactions. | Planned (Phase 5) |
+| **Stake & Win** | Stake **XLM** (`1–10 XLM`), pick a category (Mathematics, Geography, History, General Knowledge), and answer 10 timed questions. | Contract live (Phase 2–3); gameplay API & UI **planned** (Phase 4–5) |
+| **Daily Challenge** | Synchronized set of 10 daily questions competing on a global leaderboard. | **Planned** (Phase 4–5) |
+| **Practice Mode** | Free-play mode with no wallet popups or on-chain transactions. | **Planned** (Phase 5) |
 
 ### Payout Multipliers *(Live On-Chain in `contracts/questar/`)*
 
@@ -223,14 +225,19 @@ Planned directories to be added in upcoming phases:
 
 ## How to Run What Exists Today
 
+Every command below runs on a **fresh clone** with no private keys or local Stellar CLI identities required.
+
 ### Prerequisites
 
-- **Rust & Cargo** (`1.80+`) with `wasm32v1-none` target + **Stellar CLI** (`30.x`) for building, testing, and querying the Soroban contract
+- **Rust & Cargo** (`1.80+`) with the `wasm32v1-none` target (`rustup target add wasm32v1-none`)
+- **Stellar CLI** (`30.x`) for building and querying the Soroban contract
 - **Node.js** `>= 20.0.0` and **npm** `>= 10.0.0`
 
-### 1. Copy Environment Template
+### 1. Clone & Copy Environment Template
 
 ```powershell
+git clone https://github.com/jotel-dev/questar.git
+cd questar
 Copy-Item .env.example .env
 ```
 
@@ -247,30 +254,45 @@ cargo clippy --all-targets -- -D warnings
 stellar contract build
 ```
 
-### 3. Inspect the Live Stellar Testnet Contract
+### 3. Inspect the Live Stellar Testnet Contract (Read-Only, No Keys Needed)
+
+Read-only simulations (`--send=no`) accept any public Stellar account address as `--source-account` — no local CLI identity or secret key is needed:
 
 ```powershell
+$pub = "GDTYOAJRCPQE6SHHXP4XIDDLOVHGNA3IJTGS7FJVOI44MPIYIYWGQOEX"
+$contract = "CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF"
+$xlmSac = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+
 # Check contract config (admin, verifier, timeout_seconds)
-stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_config
+stellar contract invoke --id $contract --source-account $pub --network testnet --send=no -- get_config
 
 # Check native XLM house pool accounting
-stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_accounting --token CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+stellar contract invoke --id $contract --source-account $pub --network testnet --send=no -- get_accounting --token $xlmSac
 
 # Check Round #1 on-chain commitment hash
-stellar contract invoke --id CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF --source-account questar-admin --network testnet --send=no -- get_commitment --round_id 1
+stellar contract invoke --id $contract --source-account $pub --network testnet --send=no -- get_commitment --round_id 1
 ```
 
-### 4. Run the Archived Prototype Tests (`archive/`)
+### 4. Install & Run the Archived Prototype Tests (`archive/`)
 
 ```powershell
-cd archive ; cargo test ; cd ..
+# Install and build archived TypeScript contract bindings
+npm --prefix archive/packages/questar-bindings ci
+npm --prefix archive/packages/questar-bindings run build
+
+# Install archived verifier and web dependencies
+npm --prefix archive/verifier ci
+npm --prefix archive/web ci
+
+# Run all archived test suites (19 contract + 8 verifier + 4 web tests)
+cargo test --manifest-path archive/Cargo.toml
 npm run archive:verifier:test
 npm run archive:web:test
 ```
 
 ### 5. Planned Commands (Phases 4 & 5)
 
-- `npm run dev` — starts `apps/api` (`http://localhost:3001`) and root Vite frontend (`http://localhost:5173`) via [`scripts/dev-runner.js`](scripts/dev-runner.js) once Phases 4 & 5 are implemented.
+- `npm run dev` — starts `apps/api` (`http://localhost:3001`) and root Vite frontend (`http://localhost:5173`) via [`scripts/dev-runner.js`](scripts/dev-runner.js) once Phases 4 & 5 are implemented (today it prints planned status and exits `0`).
 - `npm --prefix apps/api test` (Vitest API integration & security tests — Phase 4)
 - `npm test` (Vitest frontend & timeout recovery tests — Phase 5)
 
