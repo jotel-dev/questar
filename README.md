@@ -2,7 +2,7 @@
 
 > **Non-custodial Web3 skill-gaming trivia on [Stellar](https://stellar.org)** (in active development for the Dec 14–29, 2026 hackathon window). Players stake XLM or USDC, answer 10 timed trivia questions, and claim progressive payouts directly from a **Soroban smart contract**.
 
-> **Status (Phase 2 — Soroban Staking Contract Complete):** The fresh Soroban staking contract (`contracts/questar/`) is implemented and passes all 18 Cargo tests and Clippy checks. The earlier working **sponsor-funded commit-reveal quest** prototype (built Dec 15–16, 2026) is preserved intact under [`archive/`](archive/). Testnet deployment, Fastify API, and TypeScript frontend components are marked **Planned** below until implemented in upcoming phases.
+> **Status (Phase 3 — Testnet Deployment Complete):** The fresh Soroban staking contract (`contracts/questar/`) is deployed on Stellar Testnet as alias `questar-staking` (`CB5BHIW2G27PP3XW6OHNT3B7IX6DCCVCQOPPKYNT7DNHLPZ5FPNDQDJA`), funded with XLM liquidity, and smoke-tested on-chain (`stake -> resolve -> withdraw`). The Testnet USDC token is configured on-chain with a trustline ready on the admin account, but the **USDC pool is currently unfunded**. The earlier working **sponsor-funded commit-reveal quest** prototype (built Dec 15–16, 2026) is preserved intact under [`archive/`](archive/). Fastify API (Phase 4) and TypeScript frontend (Phase 5) components are marked **Planned** below.
 
 ---
 
@@ -115,7 +115,8 @@ questar/
 │           ├── errors.rs           # Typed Soroban contract errors
 │           ├── events.rs           # Contract events
 │           └── test.rs             # 18 unit, auth, TTL, concurrency, and randomized invariant tests
-├── docs/                           # Deployment & transaction records from the archived prototype
+├── docs/                           # Deployment & transaction records
+│   ├── STAKING-DEPLOYMENT.md       # Testnet deployment, tx links & smoke test for questar-staking
 │   ├── DEPLOY.md                   # Render + Vercel + Turso deployment guide (archived build)
 │   ├── DEPLOYMENTS.md              # Testnet deployment record for the archived sponsor-quest contract
 │   └── TX-TRAIL.md                 # On-chain Testnet transaction trail for the archived prototype
@@ -145,9 +146,9 @@ Planned directories to be added in upcoming phases:
 - **Freighter Wallet** browser extension (Stellar Testnet)
 - **Rust & Cargo** + **Stellar CLI** (for building, testing, and deploying the Soroban contract)
 
-### Current Setup (Phase 2)
+### Current Setup (Phase 3)
 
-1. Copy the environment template:
+1. Copy the environment template (already pre-filled with the public Testnet contract ID):
    ```powershell
    Copy-Item .env.example .env
    ```
@@ -189,14 +190,22 @@ npm run archive:web:test
 
 ## Deployed Smart Contracts (Stellar Testnet)
 
-> **Unaudited & Testnet Only:** Public contract IDs only — no private keys or secrets are stored in this repository.
+> **Unaudited & Testnet Only:** Public contract IDs and explorer links only — no private keys or secrets are stored in this repository. Full deployment details, role addresses, and smoke-test transactions are recorded in [`docs/STAKING-DEPLOYMENT.md`](docs/STAKING-DEPLOYMENT.md).
 
-| Component | Status | Contract ID / Details |
+| Component | Status | Contract ID / Explorer |
 | :--- | :--- | :--- |
-| **Questar Staking Contract** | **Planned (Phase 3)** | Not yet deployed. A brand-new Testnet contract will be deployed next in Phase 3. |
-| **Native XLM (Testnet SAC)** | Reference | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
-| **USDC (Testnet SAC)** | Reference | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
-| **Archived Sponsor-Quest Contract** | Archived | `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2` (see [`docs/DEPLOYMENTS.md`](docs/DEPLOYMENTS.md) and [`docs/TX-TRAIL.md`](docs/TX-TRAIL.md); will **not** be reused for the staking app) |
+| **Questar Staking Contract (`questar-staking`)** | **Live (Testnet)** | `CB5BHIW2G27PP3XW6OHNT3B7IX6DCCVCQOPPKYNT7DNHLPZ5FPNDQDJA` — [Stellar Expert ↗](https://stellar.expert/explorer/testnet/contract/CB5BHIW2G27PP3XW6OHNT3B7IX6DCCVCQOPPKYNT7DNHLPZ5FPNDQDJA) |
+| **Native XLM (Testnet SAC)** | **Configured & Funded** (`1–10 XLM`, `999 XLM` pool after smoke test) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` — [Stellar Expert ↗](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
+| **USDC (Testnet SAC)** | **Configured, Pool Unfunded** (`1–10 USDC`, `0 USDC` pool) | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` — [Stellar Expert ↗](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| **Archived Sponsor-Quest Contract (`questar`)** | Archived | `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2` (see [`docs/DEPLOYMENTS.md`](docs/DEPLOYMENTS.md) and [`docs/TX-TRAIL.md`](docs/TX-TRAIL.md); not reused for staking) |
+
+### Key Testnet Transactions (`questar-staking`)
+
+- **Deploy + `__constructor`:** [`ded7cfbb...`](https://stellar.expert/explorer/testnet/tx/ded7cfbb51a7b94a9f8d9051fbe371f3968fb5c601d458de8ab8814eb3294a6d)
+- **Fund XLM Pool (1,000 XLM):** [`6ec06468...`](https://stellar.expert/explorer/testnet/tx/6ec06468e310aa0fbe0915d9599d0af0fd93862624e7a6d7a3b2840f12bd3f4f)
+- **Smoke Test `stake` (2 XLM, Round #1):** [`df04fd34...`](https://stellar.expert/explorer/testnet/tx/df04fd34bf7cc5d4d8b65585b1203ca5f1f96d8ab07883f613eaa99802c1bba7)
+- **Smoke Test `resolve` (score 8 -> 1.5x / 3 XLM):** [`3ebfb1d8...`](https://stellar.expert/explorer/testnet/tx/3ebfb1d839cf0e81fc3af92e382b320d298828a318806e10c560f139aabbaa5a)
+- **Smoke Test `withdraw` (3 XLM):** [`4395a189...`](https://stellar.expert/explorer/testnet/tx/4395a1896b2ada357af8ac7aeb75f407ceaccb9b0f2add5dd8013f28257be1e3)
 
 ---
 
@@ -207,6 +216,7 @@ npm run archive:web:test
   - **Dec 15–16, 2026:** Initial sponsor-funded commit-reveal trivia prototype (Soroban contract, TypeScript bindings, Express + libSQL verifier, React 19 frontend, and Testnet E2E trail), now preserved intact in [`archive/`](archive/).
   - **Dec 16, 2026 (Phase 1):** Archived the earlier prototype with repaired workspace/script paths and added MIT [`LICENSE`](LICENSE), [`.env.example`](.env.example), root [`package.json`](package.json), [`scripts/dev-runner.js`](scripts/dev-runner.js), and [`README.md`](README.md).
   - **Dec 16, 2026 (Phase 2):** Implemented the fresh Soroban staking contract (`contracts/questar/`) with `__constructor`, per-token stake limits, one open round per player per token, full `2.0x` reserve locking, donation-safe invariant (`balance >= pool + locked + owed`), token-disable safety, TTL extensions, and 18 Cargo tests.
+  - **Dec 16, 2026 (Phase 3):** Deployed `questar-staking` (`CB5BHIW2G27PP3XW6OHNT3B7IX6DCCVCQOPPKYNT7DNHLPZ5FPNDQDJA`) on Stellar Testnet with separate `questar-admin` and `questar-verifier` identities, configured XLM (`1–10 XLM`, `1,000 XLM` pool) and Testnet USDC (`1–10 USDC`, pool unfunded), and completed an on-chain `stake -> resolve -> withdraw` smoke test.
 
 ---
 
