@@ -1,30 +1,23 @@
 # Render Blueprint for Questar Verifier (Stellar Testnet)
 #
+# Runs on Render's FREE tier with no persistent disk by using a hosted Turso
+# (libSQL) database via TURSO_DATABASE_URL + TURSO_AUTH_TOKEN.
+#
 # Notes:
 # - rootDir is intentionally omitted (defaults to repo root) so buildCommand
 #   can build `packages/questar-bindings` before `verifier`.
-# - `--include=dev --ignore-scripts` is required on `npm ci`:
-#   1) `--include=dev` installs `tsc` & `@types/*` even when `NODE_ENV=production`.
-#   2) `--ignore-scripts` prevents npm 11 `npm ci` from triggering a spurious
-#      `node-gyp rebuild` on `better-sqlite3@13.2.0` (which sets `gypfile: false`
-#      and ships prebuilt N-API binaries directly inside its tarball).
-# - A Persistent Disk requires a paid Render instance (Starter, $7/mo + $0.25/GB/mo).
-#   SQLite requires this disk so runtime-generated quest salts, answer keys, and
-#   consumed single-use nonces survive restarts and redeploys.
+# - `--include=dev` is required on `npm ci` because `NODE_ENV=production` is set
+#   and `tsc` / `@types/*` live in devDependencies.
 services:
   - type: web
     name: questar-verifier
     runtime: node
-    plan: starter
+    plan: free
     healthCheckPath: /health
     buildCommand: >-
-      cd packages/questar-bindings && npm ci --include=dev --ignore-scripts && npm run build &&
-      cd ../../verifier && npm ci --include=dev --ignore-scripts && npm run build
+      cd packages/questar-bindings && npm ci --include=dev && npm run build &&
+      cd ../../verifier && npm ci --include=dev && npm run build
     startCommand: cd verifier && npm start
-    disk:
-      name: questar-verifier-sqlite
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -32,8 +25,6 @@ services:
         value: production
       - key: PORT
         value: "10000"
-      - key: VERIFIER_DB_PATH
-        value: /var/data/questar-verifier.db
       - key: STELLAR_RPC_URL
         value: https://soroban-testnet.stellar.org
       - key: STELLAR_NETWORK_PASSPHRASE
@@ -49,4 +40,8 @@ services:
       - key: CORS_ORIGIN
         sync: false
       - key: VERIFIER_SECRET_KEY
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
         sync: false
