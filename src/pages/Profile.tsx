@@ -17,6 +17,7 @@ import {
   type RoundCategory,
 } from '../lib/api';
 import {
+  computeTotalWonStroops,
   explorerTxUrl,
   formatXlm,
   getTimeoutState,
@@ -125,6 +126,15 @@ export function Profile({
   }
 
   const timeoutState = activeRound ? getTimeoutState(activeRound, nowSec) : null;
+  const totalWonStroops = profile
+    ? computeTotalWonStroops(profile.rounds, profile.stats.totalWonStroops)
+    : 0n;
+  const resolvedRoundsCount = profile
+    ? Math.max(
+        profile.stats.resolvedRounds,
+        profile.rounds.filter((r) => r.status === 'resolved').length,
+      )
+    : 0;
 
   return (
     <div className="stack" style={{ maxWidth: 960, margin: '0 auto', gap: '1.25rem' }}>
@@ -181,13 +191,11 @@ export function Profile({
         </div>
         <div className="card">
           <div className="stat-label">Resolved Rounds</div>
-          <div className="stat-value">{profile?.stats.resolvedRounds ?? 0}</div>
+          <div className="stat-value">{resolvedRoundsCount}</div>
         </div>
         <div className="card">
           <div className="stat-label">Total Won</div>
-          <div className="stat-value">
-            {profile ? `${formatXlm(profile.stats.totalWonStroops)} XLM` : '0 XLM'}
-          </div>
+          <div className="stat-value">{formatXlm(totalWonStroops)} XLM</div>
         </div>
       </div>
 

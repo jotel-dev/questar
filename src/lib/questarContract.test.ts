@@ -3,6 +3,7 @@ import {
   TIMEOUT_SECONDS,
   buildCanonicalCommitmentJson,
   computePayoutStroops,
+  computeTotalWonStroops,
   formatXlm,
   getMultiplierLabel,
   getTimeoutState,
@@ -132,5 +133,44 @@ describe('questarContract client logic', () => {
     expect(mapContractError(new Error('HostError: Error(Contract, #12)'))).toMatch(/7,200-second/i);
     expect(mapContractError(new Error('HostError: Error(Contract, #18)'))).toMatch(/commitment/i);
     expect(mapContractError(new Error('User declined access'))).toMatch(/cancelled/i);
+  });
+
+  it('computes Total Won across no rounds, lost rounds, won rounds, and full-history aggregates', () => {
+    // No rounds
+    expect(computeTotalWonStroops([], '0')).toBe(0n);
+    expect(formatXlm(computeTotalWonStroops([], null))).toBe('0');
+
+    // Lost resolved round (payout 0)
+    expect(
+      computeTotalWonStroops([{ status: 'resolved', payoutStroops: '0' }], '0'),
+    ).toBe(0n);
+
+    // Won resolved round (3 XLM), even if statsTotalWonStroops is stale/0 or already withdrawn
+    expect(
+      computeTotalWonStroops(
+        [
+          { status: 'resolved', payoutStroops: '30000000' },
+          { status: 'resolved', payoutStroops: '0' },
+          { status: 'resolving', payoutStroops: '40000000' },
+        ],
+        '0',
+      ),
+    ).toBe(30_000_000n);
+    expect(
+      formatXlm(
+        computeTotalWonStroops([{ status: 'resolved', payoutStroops: '30000000' }], '30000000'),
+      ),
+    ).toBe('3');
+
+    // Multiple wins + full server aggregate larger than the 50-round page window
+    expect(
+      computeTotalWonStroops(
+        [
+          { status: 'resolved', payoutStroops: '30000000' },
+          { status: 'resolved', payoutStroops: '24000000' },
+        ],
+        '90000000',
+      ),
+    ).toBe(90_000_000n);
   });
 });

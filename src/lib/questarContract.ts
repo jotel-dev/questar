@@ -168,6 +168,36 @@ export function getMultiplierLabel(score: number): string {
   return '0.0x';
 }
 
+export interface ResolvedRoundPayoutLike {
+  status: string;
+  payoutStroops: string | null;
+}
+
+/**
+ * Computes lifetime Total Won (in stroops) as the sum of payouts across all resolved rounds,
+ * completely independent of whether those payouts have already been withdrawn.
+ *
+ * Uses the server's full-history `statsTotalWonStroops` aggregate when higher (e.g. >50 rounds),
+ * and also sums the returned `rounds` list so resolved payouts are never displayed as 0 XLM
+ * even if an aggregate field is missing or stale.
+ */
+export function computeTotalWonStroops(
+  rounds: readonly ResolvedRoundPayoutLike[],
+  statsTotalWonStroops?: string | null,
+): bigint {
+  let sumFromRounds = 0n;
+  for (const round of rounds) {
+    if (round.status === 'resolved' && round.payoutStroops && /^\d+$/.test(round.payoutStroops)) {
+      sumFromRounds += BigInt(round.payoutStroops);
+    }
+  }
+  const fromStats =
+    statsTotalWonStroops && /^\d+$/.test(statsTotalWonStroops)
+      ? BigInt(statsTotalWonStroops)
+      : 0n;
+  return fromStats > sumFromRounds ? fromStats : sumFromRounds;
+}
+
 export function validateStakeAmount(
   amountStroops: bigint | null,
   tokenConfig: TokenConfig | null,
