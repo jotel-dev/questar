@@ -26,6 +26,7 @@ import {
   signMessageWithWallet,
   signTransactionWithWallet,
 } from './lib/wallet';
+import { History } from './pages/History';
 import { Home } from './pages/Home';
 import { Leaderboard } from './pages/Leaderboard';
 import { Profile } from './pages/Profile';
@@ -390,15 +391,17 @@ export function App() {
           setActionError(null);
           setPage(next);
         }}
+        onStartNow={() => {
+          setStakeModalCategory('Mathematics');
+          setStakeModalOpen(true);
+        }}
         walletAddress={walletAddress}
         walletName={walletName}
         connecting={connecting}
         owedStroops={owedStroops}
         onConnect={() => void handleConnectWallet().catch(() => {})}
         onDisconnect={() => void handleDisconnectWallet()}
-      />
-
-      <main className="page-shell">
+      >
         {page === 'home' && (
           <Home
             contractId={questarContract.config.contractId}
@@ -470,7 +473,20 @@ export function App() {
             onRefreshChain={() => void refreshChainState(walletAddress)}
           />
         )}
-      </main>
+
+        {page === 'history' && (
+          <History
+            walletAddress={walletAddress}
+            activeRound={activeRound}
+            actionBusy={actionBusy}
+            onConnectWallet={() => void handleConnectWallet().catch(() => {})}
+            onResumeRound={handleResumeRound}
+            onClaimTimeout={handleClaimTimeout}
+            onInspectRoundReveal={handleInspectProfileReveal}
+            onRefreshChain={() => void refreshChainState(walletAddress)}
+          />
+        )}
+      </Navbar>
 
       <StakeModal
         key={`${stakeModalOpen ? 'open' : 'closed'}-${stakeModalCategory}`}
