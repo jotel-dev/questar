@@ -287,9 +287,9 @@ export function Results({
           <div className="row-between">
             <div className="row">
               {verification?.verified ? (
-                <ShieldCheck size={20} color="#22c55e" />
+                <ShieldCheck size={20} strokeWidth={1.9} color="#15803d" aria-hidden="true" />
               ) : (
-                <ShieldAlert size={20} color="#f59e0b" />
+                <ShieldAlert size={20} strokeWidth={1.9} color="#b45309" aria-hidden="true" />
               )}
               <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
                 Browser Commitment Verification (Commit-Reveal)
