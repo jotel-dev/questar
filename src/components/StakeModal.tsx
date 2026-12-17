@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, Loader2, ShieldCheck, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CATEGORIES, type RoundCategory } from '../lib/api';
 import {
   formatXlm,
@@ -45,14 +45,6 @@ export function StakeModal({
   const [busy, setBusy] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setCategory(initialCategory);
-      setErrorMsg(null);
-      setProgressMsg(null);
-    }
-  }, [open, initialCategory]);
 
   if (!open) return null;
 

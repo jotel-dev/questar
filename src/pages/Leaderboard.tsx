@@ -34,8 +34,35 @@ export function Leaderboard() {
   }
 
   useEffect(() => {
-    void load(mode);
+    let cancelled = false;
+    fetchLeaderboard(mode)
+      .then((res) => {
+        if (cancelled) return;
+        setError(null);
+        if (res.mode === 'daily') {
+          setDailyDate(res.dateUtc);
+          setDailyEntries(res.entries);
+        } else {
+          setAllTimeEntries(res.entries);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [mode]);
+
+  function selectMode(nextMode: 'daily' | 'all') {
+    if (nextMode !== mode) {
+      setLoading(true);
+      setMode(nextMode);
+    }
+  }
 
   return (
     <div className="stack" style={{ maxWidth: 900, margin: '0 auto' }}>
@@ -50,7 +77,7 @@ export function Leaderboard() {
           <button
             type="button"
             className={`btn btn-sm ${mode === 'daily' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setMode('daily')}
+            onClick={() => selectMode('daily')}
           >
             <Calendar size={14} />
             <span>Daily Challenge</span>
@@ -58,7 +85,7 @@ export function Leaderboard() {
           <button
             type="button"
             className={`btn btn-sm ${mode === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setMode('all')}
+            onClick={() => selectMode('all')}
           >
             <Trophy size={14} />
             <span>All-Time XLM Won</span>

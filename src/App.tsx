@@ -94,8 +94,37 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void refreshChainState(walletAddress);
-  }, [walletAddress, refreshChainState]);
+    let cancelled = false;
+    Promise.all([questarContract.getAccounting(), questarContract.getTokenConfig()])
+      .then(async ([acct, cfg]) => {
+        if (cancelled) return;
+        setAccounting(acct);
+        setTokenConfig(cfg);
+        setChainError(null);
+        if (walletAddress) {
+          const [owed, activeId] = await Promise.all([
+            questarContract.getOwed(walletAddress),
+            questarContract.getActiveRound(walletAddress),
+          ]);
+          if (cancelled) return;
+          setOwedStroops(owed);
+          const round = activeId ? await questarContract.getRound(activeId) : null;
+          if (!cancelled) setActiveRound(round);
+        } else {
+          setOwedStroops(0n);
+          setActiveRound(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setChainError(mapContractError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingChain(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [walletAddress]);
 
   async function handleConnectWallet(): Promise<void> {
     setActionError(null);
@@ -178,7 +207,7 @@ export function App() {
         signTransactionWithWallet,
       );
     } catch (err) {
-      throw new Error(mapContractError(err));
+      throw new Error(mapContractError(err), { cause: err });
     }
 
     await refreshChainState(walletAddress);
@@ -397,6 +426,7 @@ export function App() {
 
         {page === 'quiz' && quizSession && (
           <Quiz
+            key={quizSession.roundId ?? quizSession.practiceSessionId ?? 'quiz'}
             session={quizSession}
             submitting={submittingQuiz}
             submitError={submitQuizError}
@@ -443,6 +473,7 @@ export function App() {
       </main>
 
       <StakeModal
+        key={`${stakeModalOpen ? 'open' : 'closed'}-${stakeModalCategory}`}
         open={stakeModalOpen}
         initialCategory={stakeModalCategory}
         walletAddress={walletAddress}

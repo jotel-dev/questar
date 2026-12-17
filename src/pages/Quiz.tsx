@@ -42,11 +42,6 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
-    setCurrentIdx(0);
-    setAnswers(Array.from({ length: session.questions.length }, () => null));
-  }, [session.roundId, session.practiceSessionId, session.questions.length]);
-
-  useEffect(() => {
     if (!session.submissionDeadline) return;
     const timer = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(timer);
