@@ -218,10 +218,11 @@ export class SorobanChainClient implements ChainClient {
       nativeToScVal(BigInt(roundId), { type: 'u64' }),
       nativeToScVal(score, { type: 'u32' }),
     ]);
-    const payout =
-      returnValue !== null && returnValue !== undefined
-        ? BigInt(returnValue as string | number | bigint)
-        : 0n;
-    return { txHash, payout };
+    if (returnValue !== null && returnValue !== undefined) {
+      return { txHash, payout: BigInt(returnValue as string | number | bigint) };
+    }
+    // If Soroban RPC omitted returnValue on a confirmed tx, read the authoritative payout from get_round.
+    const confirmedRound = await this.getRound(roundId).catch(() => null);
+    return { txHash, payout: confirmedRound ? confirmedRound.payout : 0n };
   }
 }

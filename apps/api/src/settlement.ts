@@ -1,5 +1,6 @@
 import { CONTRACT_TIMEOUT_SECONDS } from './config.js';
 import type { Database } from './db.js';
+import { computePayoutStroops } from './questions.js';
 import type { ChainClient } from './soroban.js';
 
 export type ClockFn = () => number;
@@ -254,12 +255,14 @@ export class SettlementService {
       }
 
       const { txHash, payout } = await this.chain.resolveRound(roundId, job.score);
-      await this.markConfirmed(roundId, job.score, payout.toString(), txHash);
+      const expectedPayout = computePayoutStroops(onChain.stake, job.score);
+      const authoritativePayout = payout === 0n && expectedPayout > 0n ? expectedPayout : payout;
+      await this.markConfirmed(roundId, job.score, authoritativePayout.toString(), txHash);
       return {
         roundId,
         status: 'confirmed',
         txHash,
-        payoutStroops: payout.toString(),
+        payoutStroops: authoritativePayout.toString(),
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);

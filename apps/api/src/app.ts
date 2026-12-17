@@ -869,6 +869,42 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
       return reply.code(400).send({ error: 'Valid Stellar public key (G...) is required' });
     }
 
+    // Aggregate lifetime stats across ALL rounds for this wallet (not capped by LIMIT 50
+    // and completely independent of whether resolved payouts have already been withdrawn).
+    const statsRes = await db.query<{
+      total_rounds: string | number;
+      resolved_rounds: string | number;
+      wins: string | number;
+      total_staked_stroops: string | number;
+      total_won_stroops: string | number;
+    }>(
+      `SELECT
+         COUNT(*) AS total_rounds,
+         SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_rounds,
+         SUM(
+           CASE
+             WHEN status = 'resolved'
+              AND CAST(COALESCE(NULLIF(payout_stroops, ''), '0') AS BIGINT) > 0
+             THEN 1
+             ELSE 0
+           END
+         ) AS wins,
+         COALESCE(SUM(CAST(COALESCE(NULLIF(stake_stroops, ''), '0') AS BIGINT)), 0) AS total_staked_stroops,
+         COALESCE(
+           SUM(
+             CASE
+               WHEN status = 'resolved'
+               THEN CAST(COALESCE(NULLIF(payout_stroops, ''), '0') AS BIGINT)
+               ELSE 0
+             END
+           ),
+           0
+         ) AS total_won_stroops
+       FROM round_sessions
+       WHERE player = $1`,
+      [params.address],
+    );
+
     const roundsRes = await db.query<RoundSessionRow>(
       `SELECT * FROM round_sessions
        WHERE player = $1
@@ -877,34 +913,26 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
       [params.address],
     );
 
-    let totalStaked = 0n;
-    let totalWon = 0n;
-    let resolvedCount = 0;
-    let winCount = 0;
+    const rounds = roundsRes.rows.map((row) => ({
+      roundId: row.round_id,
+      category: row.category,
+      status: row.status,
+      stakeStroops: row.stake_stroops,
+      score: row.score,
+      payoutStroops: row.payout_stroops,
+      commitmentHash: row.commitment_hash,
+      commitTxHash: row.commit_tx_hash,
+      resolveTxHash: row.resolve_tx_hash,
+      createdAt: Number(row.created_at),
+      reveal: buildRevealIfConfirmed(row),
+    }));
 
-    const rounds = roundsRes.rows.map((row) => {
-      const stake = BigInt(row.stake_stroops);
-      const payout = row.payout_stroops ? BigInt(row.payout_stroops) : 0n;
-      totalStaked += stake;
-      if (row.status === 'resolved') {
-        resolvedCount += 1;
-        totalWon += payout;
-        if (payout > 0n) winCount += 1;
-      }
-      return {
-        roundId: row.round_id,
-        category: row.category,
-        status: row.status,
-        stakeStroops: row.stake_stroops,
-        score: row.score,
-        payoutStroops: row.payout_stroops,
-        commitmentHash: row.commitment_hash,
-        commitTxHash: row.commit_tx_hash,
-        resolveTxHash: row.resolve_tx_hash,
-        createdAt: Number(row.created_at),
-        reveal: buildRevealIfConfirmed(row),
-      };
-    });
+    const agg = statsRes.rows[0];
+    const totalRounds = Number(agg?.total_rounds ?? 0);
+    const resolvedRounds = Number(agg?.resolved_rounds ?? 0);
+    const wins = Number(agg?.wins ?? 0);
+    const totalStakedStroops = String(agg?.total_staked_stroops ?? '0');
+    const totalWonStroops = String(agg?.total_won_stroops ?? '0');
 
     let owedStroops: string | null;
     try {
@@ -917,11 +945,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
       address: params.address,
       asset: 'XLM',
       stats: {
-        totalRounds: rounds.length,
-        resolvedRounds: resolvedCount,
-        wins: winCount,
-        totalStakedStroops: totalStaked.toString(),
-        totalWonStroops: totalWon.toString(),
+        totalRounds,
+        resolvedRounds,
+        wins,
+        totalStakedStroops,
+        totalWonStroops,
         owedStroops,
       },
       rounds,

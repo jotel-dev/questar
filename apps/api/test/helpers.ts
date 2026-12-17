@@ -102,6 +102,14 @@ export class InMemoryChainClient implements ChainClient {
     return this.owed.get(`${player}:${token}`) ?? 0n;
   }
 
+  withdraw(player: string, token: string = DEFAULT_XLM_SAC_ID): bigint {
+    const key = `${player}:${token}`;
+    const amount = this.owed.get(key) ?? 0n;
+    if (amount <= 0n) throw new Error('NothingToWithdraw');
+    this.owed.set(key, 0n);
+    return amount;
+  }
+
   async commitRound(roundId: string, hashHex: string): Promise<{ txHash: string }> {
     this.commitCallCount += 1;
 

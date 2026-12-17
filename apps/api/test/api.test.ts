@@ -832,4 +832,100 @@ describe('Questar API (Phase 4)', () => {
     const refund = chain.claimTimeout(expRound.id, kpExp.publicKey());
     expect(refund).toBe(10_000_000n);
   });
+
+  // ---------------------------------------------------------------------------
+  // 10. Profile Total Won across no rounds, lost round, and withdrawn won round
+  // ---------------------------------------------------------------------------
+  it('computes profile totalWonStroops across no rounds, lost rounds, and won rounds even after withdrawal', async () => {
+    const { ctx, chain } = await setup();
+    const bank = ctx.questionBank.questions;
+    const player = Keypair.random();
+    const addr = player.publicKey();
+    const sess = await authenticatePlayer(ctx.app, player);
+
+    // Case 1: No rounds yet -> Total Won is 0.
+    const emptyProfile = await ctx.app.inject({ method: 'GET', url: `/api/profile/${addr}` });
+    expect(emptyProfile.statusCode).toBe(200);
+    expect(emptyProfile.json().stats).toMatchObject({
+      totalRounds: 0,
+      resolvedRounds: 0,
+      wins: 0,
+      totalStakedStroops: '0',
+      totalWonStroops: '0',
+      owedStroops: '0',
+    });
+
+    // Case 2: Lost resolved round (score 4 -> payout 0) -> Total Won remains 0.
+    const lostRound = chain.stakeRound({ player: addr, stake: 10_000_000n });
+    const lostQ = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/round-questions',
+        headers: { authorization: `Bearer ${sess.token}` },
+        payload: { roundId: lostRound.id, category: 'History' },
+      })
+    ).json() as { questions: PublicQuestion[] };
+    const lostAnswers = lostQ.questions.map((item, idx) => {
+      const correct = bank.find((b) => b.id === item.id)!.answerIndex;
+      return idx < 4 ? correct : (correct + 1) % 4;
+    });
+    const lostVerify = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/verify-round',
+      headers: { authorization: `Bearer ${sess.token}` },
+      payload: { roundId: lostRound.id, answers: lostAnswers },
+    });
+    expect(lostVerify.statusCode).toBe(200);
+    expect(lostVerify.json().payoutStroops).toBe('0');
+
+    const afterLoss = await ctx.app.inject({ method: 'GET', url: `/api/profile/${addr}` });
+    expect(afterLoss.json().stats).toMatchObject({
+      totalRounds: 1,
+      resolvedRounds: 1,
+      wins: 0,
+      totalStakedStroops: '10000000',
+      totalWonStroops: '0',
+      owedStroops: '0',
+    });
+
+    // Case 3: Won resolved round (2 XLM stake, score 8 -> 3 XLM payout), then player withdraws all owed.
+    const wonRound = chain.stakeRound({ player: addr, stake: 20_000_000n });
+    const wonQ = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/round-questions',
+        headers: { authorization: `Bearer ${sess.token}` },
+        payload: { roundId: wonRound.id, category: 'Mathematics' },
+      })
+    ).json() as { questions: PublicQuestion[] };
+    const wonAnswers = wonQ.questions.map((item, idx) => {
+      const correct = bank.find((b) => b.id === item.id)!.answerIndex;
+      return idx < 8 ? correct : (correct + 1) % 4;
+    });
+    const wonVerify = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/verify-round',
+      headers: { authorization: `Bearer ${sess.token}` },
+      payload: { roundId: wonRound.id, answers: wonAnswers },
+    });
+    expect(wonVerify.statusCode).toBe(200);
+    expect(wonVerify.json().payoutStroops).toBe('30000000');
+
+    // Player withdraws the 3 XLM payout so on-chain owed drops to 0.
+    const withdrawn = chain.withdraw(addr);
+    expect(withdrawn).toBe(30_000_000n);
+    expect(await chain.getOwed(addr, DEFAULT_XLM_SAC_ID)).toBe(0n);
+
+    // Total Won must STILL equal 3 XLM (30000000 stroops) after withdrawal.
+    const afterWithdraw = await ctx.app.inject({ method: 'GET', url: `/api/profile/${addr}` });
+    expect(afterWithdraw.statusCode).toBe(200);
+    expect(afterWithdraw.json().stats).toMatchObject({
+      totalRounds: 2,
+      resolvedRounds: 2,
+      wins: 1,
+      totalStakedStroops: '30000000',
+      totalWonStroops: '30000000',
+      owedStroops: '0',
+    });
+  });
 });
