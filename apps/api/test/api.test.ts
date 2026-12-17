@@ -21,22 +21,35 @@ const TEST_HMAC_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef012345
 describe('Questar API (Phase 4)', () => {
   const openContexts: QuestarAppContext[] = [];
 
-  async function setup(overrides: { submissionWindowSeconds?: number; questionsPath?: string | null } = {}) {
+  async function setup(
+    overrides: {
+      submissionWindowSeconds?: number;
+      questionsPath?: string | null;
+      questionsJsonBase64?: string | null;
+      nodeEnv?: string;
+      useSampleOnly?: boolean;
+    } = {},
+  ) {
     const clock = new TestClock();
     const chain = new InMemoryChainClient(clock);
     const db = await createDatabase({ databaseUrl: null, pgliteDataDir: ':memory:' });
     const ctx = await buildApp({
       config: {
+        nodeEnv: overrides.nodeEnv ?? 'test',
         pgliteDataDir: ':memory:',
         databaseUrl: null,
         sessionHmacSecret: TEST_HMAC_SECRET,
         submissionWindowSeconds: overrides.submissionWindowSeconds ?? 300,
         settlementBufferSeconds: 600,
         questionsPath: overrides.questionsPath ?? null,
+        questionsJsonBase64: overrides.questionsJsonBase64 ?? null,
         rateLimitMax: 1000,
       },
       db,
       chainClient: chain,
+      questionBank: overrides.useSampleOnly
+        ? loadQuestionBank({ defaultPrivatePath: null })
+        : undefined,
       clock: clock.now,
       startSweeper: false,
     });
@@ -53,21 +66,96 @@ describe('Questar API (Phase 4)', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // 1. Sample question bank, private bank override & canonical commitment format
+  // 1. Sample bank, private QUESTIONS_PATH & QUESTIONS_JSON_BASE64, prod guard & v1 hash
   // ---------------------------------------------------------------------------
-  it('loads the small committed sample bank, supports private QUESTIONS_PATH, and matches v1 hash format', async () => {
-    const sample = loadQuestionBank(null);
+  it('loads sample bank locally, supports QUESTIONS_PATH and QUESTIONS_JSON_BASE64, refuses sample in production, and matches v1 hash format', async () => {
+    const sample = loadQuestionBank({ defaultPrivatePath: null, nodeEnv: 'development' });
     expect(sample.source).toBe('sample');
     expect(sample.questions.length).toBe(40);
 
-    // Verify private bank override via QUESTIONS_PATH works without touching Git.
+    // Production MUST refuse to start if only the sample bank is available.
+    expect(() =>
+      loadQuestionBank({
+        nodeEnv: 'production',
+        questionsPath: null,
+        questionsJsonBase64: null,
+        defaultPrivatePath: null,
+      }),
+    ).toThrow(/Refusing to start in production/i);
+
+    // Production MUST also refuse if QUESTIONS_PATH explicitly points at the committed sample file.
+    expect(() =>
+      loadQuestionBank({
+        nodeEnv: 'production',
+        questionsPath: sample.filePath,
+        defaultPrivatePath: null,
+      }),
+    ).toThrow(/Refusing to start in production/i);
+
+    // buildApp in production must reject when only sample bank is configured.
+    const prodDb = await createDatabase({ databaseUrl: null, pgliteDataDir: ':memory:' });
+    try {
+      await expect(
+        buildApp({
+          config: {
+            nodeEnv: 'production',
+            sessionHmacSecret: TEST_HMAC_SECRET,
+            questionsPath: sample.filePath,
+            questionsJsonBase64: null,
+          },
+          db: prodDb,
+          chainClient: new InMemoryChainClient(new TestClock()),
+          startSweeper: false,
+        }),
+      ).rejects.toThrow(/Refusing to start in production/i);
+    } finally {
+      await prodDb.close();
+    }
+
+    // Verify private bank via QUESTIONS_PATH (e.g. Render Secret File) works in production.
     const tmpDir = mkdtempSync(join(tmpdir(), 'questar-qbank-'));
     try {
       const privateFile = join(tmpDir, 'private-questions.json');
-      writeFileSync(privateFile, JSON.stringify({ version: 1, questions: sample.questions }), 'utf8');
-      const loadedPrivate = loadQuestionBank(privateFile);
+      const bankJson = JSON.stringify({ version: 1, questions: sample.questions });
+      writeFileSync(privateFile, bankJson, 'utf8');
+
+      const loadedPrivate = loadQuestionBank({
+        nodeEnv: 'production',
+        questionsPath: privateFile,
+        defaultPrivatePath: null,
+      });
       expect(loadedPrivate.source).toBe('private');
       expect(loadedPrivate.questions.length).toBe(40);
+
+      // Verify private bank via QUESTIONS_JSON_BASE64 works in production with no file on disk.
+      const encoded = Buffer.from(bankJson, 'utf8').toString('base64');
+      const loadedBase64 = loadQuestionBank({
+        nodeEnv: 'production',
+        questionsPath: null,
+        questionsJsonBase64: encoded,
+        defaultPrivatePath: null,
+      });
+      expect(loadedBase64.source).toBe('private');
+      expect(loadedBase64.filePath).toBe('env:QUESTIONS_JSON_BASE64');
+      expect(loadedBase64.questions.length).toBe(40);
+
+      // Invalid base64/JSON in QUESTIONS_JSON_BASE64 must throw cleanly.
+      expect(() =>
+        loadQuestionBank({
+          nodeEnv: 'production',
+          questionsJsonBase64: Buffer.from('not-json', 'utf8').toString('base64'),
+          defaultPrivatePath: null,
+        }),
+      ).toThrow(/valid JSON/i);
+
+      // buildApp succeeds in production when QUESTIONS_JSON_BASE64 is provided.
+      const { ctx: prodCtx } = await setup({
+        nodeEnv: 'production',
+        questionsJsonBase64: encoded,
+      });
+      const prodHealth = await prodCtx.app.inject({ method: 'GET', url: '/health' });
+      expect(prodHealth.statusCode).toBe(200);
+      expect(prodHealth.json().questionBankSource).toBe('private');
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -91,7 +179,7 @@ describe('Questar API (Phase 4)', () => {
     const expectedHash = createHash('sha256').update(canonical, 'utf8').digest('hex');
     expect(computeCommitmentHash(canonical)).toBe(expectedHash);
 
-    const { ctx } = await setup();
+    const { ctx } = await setup({ useSampleOnly: true });
     const health = await ctx.app.inject({ method: 'GET', url: '/health' });
     expect(health.statusCode).toBe(200);
     expect(health.json()).toMatchObject({
