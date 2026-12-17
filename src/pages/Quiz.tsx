@@ -111,7 +111,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
       {session.mode === 'staked' && session.commitmentHash && (
         <div className="card-subtle row-between" style={{ fontSize: '0.82rem' }}>
           <div className="row">
-            <ShieldCheck size={16} color="#22c55e" />
+            <ShieldCheck size={16} strokeWidth={1.9} color="#15803d" aria-hidden="true" />
             <span>
               Committed on-chain:{' '}
               <code className="mono">{session.commitmentHash.slice(0, 16)}...</code>

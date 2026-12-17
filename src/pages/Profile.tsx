@@ -109,18 +109,17 @@ export function Profile({
 
   if (!walletAddress) {
     return (
-      <div className="card stack" style={{ maxWidth: 620, margin: '2rem auto', textAlign: 'center' }}>
+      <div className="card landing-connect-card">
+        <img src="/assets/logo-wordmark.png" alt="Questar" />
         <h2 style={{ margin: 0 }}>Connect Your Stellar Testnet Wallet</h2>
-        <p className="muted" style={{ margin: 0 }}>
+        <p className="muted" style={{ margin: 0, maxWidth: '46ch', lineHeight: 1.55 }}>
           Connect via Stellar Wallets Kit (Varial / Freighter &amp; more) to view your XLM balance,
           withdraw contract payouts, recover timed-out stakes, and verify round commitments.
         </p>
-        <div>
-          <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
-            <Wallet size={16} />
-            <span>Connect Wallet</span>
-          </button>
-        </div>
+        <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
+          <Wallet size={16} strokeWidth={1.9} aria-hidden="true" />
+          <span>Connect Wallet</span>
+        </button>
       </div>
     );
   }
@@ -224,7 +223,7 @@ export function Profile({
       <section className="card stack">
         <div className="row-between">
           <div className="row">
-            <Clock size={18} color="#f59e0b" />
+            <Clock size={18} strokeWidth={1.9} color="#b45309" aria-hidden="true" />
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Active Round &amp; Timeout Refund</h2>
           </div>
           {activeRound && <span className="badge badge-warning">Round #{activeRound.id}</span>}

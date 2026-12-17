@@ -68,7 +68,7 @@ export function Leaderboard() {
     <div className="stack" style={{ maxWidth: 900, margin: '0 auto' }}>
       <div className="row-between">
         <div className="row">
-          <Trophy size={22} color="#38bdf8" />
+          <Trophy size={22} strokeWidth={1.9} color="#0b2db8" aria-hidden="true" />
           <h1 style={{ margin: 0, fontSize: '1.5rem' }}>Leaderboard</h1>
           {mode === 'daily' && dailyDate && <span className="badge">{dailyDate} UTC</span>}
         </div>
