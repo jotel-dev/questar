@@ -128,33 +128,98 @@ function validateQuestions(raw: unknown, filePath: string): StoredQuestion[] {
   return validated;
 }
 
-export function loadQuestionBank(configuredPath?: string | null): QuestionBank {
-  const privateDefaultPath = resolve(dataDir, 'questions.json');
+export interface LoadQuestionBankOptions {
+  questionsPath?: string | null;
+  questionsJsonBase64?: string | null;
+  nodeEnv?: string;
+  /** Optional override for the default local gitignored path (primarily for tests). */
+  defaultPrivatePath?: string | null;
+}
+
+export function loadQuestionBank(
+  input: string | null | LoadQuestionBankOptions = {},
+): QuestionBank {
+  const opts: LoadQuestionBankOptions =
+    typeof input === 'string' || input === null ? { questionsPath: input } : input;
+
+  const isProd = (opts.nodeEnv ?? process.env.NODE_ENV ?? 'development') === 'production';
+  const privateDefaultPath =
+    opts.defaultPrivatePath !== undefined
+      ? opts.defaultPrivatePath
+      : resolve(dataDir, 'questions.json');
   const samplePath = resolve(dataDir, 'questions.sample.json');
 
-  let chosenPath: string;
-  let source: 'private' | 'sample';
-
-  if (configuredPath) {
-    chosenPath = resolve(configuredPath);
+  // Priority 1: Explicit file path (e.g., Render Secret File via QUESTIONS_PATH)
+  if (opts.questionsPath) {
+    const chosenPath = resolve(opts.questionsPath);
     if (!existsSync(chosenPath)) {
       throw new Error(`Configured QUESTIONS_PATH does not exist: ${chosenPath}`);
     }
-    source = chosenPath === samplePath ? 'sample' : 'private';
-  } else if (existsSync(privateDefaultPath)) {
-    chosenPath = privateDefaultPath;
-    source = 'private';
-  } else {
-    chosenPath = samplePath;
-    source = 'sample';
+    const source: 'private' | 'sample' = chosenPath === samplePath ? 'sample' : 'private';
+    if (isProd && source === 'sample') {
+      throw new Error(
+        'Refusing to start in production with the sample question bank; provide a private bank via QUESTIONS_PATH or QUESTIONS_JSON_BASE64',
+      );
+    }
+    const parsed = JSON.parse(readFileSync(chosenPath, 'utf8')) as unknown;
+    const questions = validateQuestions(parsed, chosenPath);
+    return { source, filePath: chosenPath, questions };
   }
 
-  const parsed = JSON.parse(readFileSync(chosenPath, 'utf8')) as unknown;
-  const questions = validateQuestions(parsed, chosenPath);
+  // Priority 2: Base64-encoded JSON in environment variable (QUESTIONS_JSON_BASE64)
+  if (opts.questionsJsonBase64) {
+    let decodedUtf8: string;
+    try {
+      const cleaned = opts.questionsJsonBase64.replace(/\s+/g, '');
+      const buf = Buffer.from(cleaned, 'base64');
+      if (buf.length === 0) {
+        throw new Error('empty base64 payload');
+      }
+      decodedUtf8 = buf.toString('utf8');
+    } catch (err) {
+      throw new Error(
+        `Failed to base64-decode QUESTIONS_JSON_BASE64: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(decodedUtf8) as unknown;
+    } catch (err) {
+      throw new Error(
+        `QUESTIONS_JSON_BASE64 did not decode to valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const questions = validateQuestions(parsed, 'env:QUESTIONS_JSON_BASE64');
+    return {
+      source: 'private',
+      filePath: 'env:QUESTIONS_JSON_BASE64',
+      questions,
+    };
+  }
 
+  // Priority 3: Local gitignored apps/api/data/questions.json
+  if (privateDefaultPath && existsSync(privateDefaultPath)) {
+    const parsed = JSON.parse(readFileSync(privateDefaultPath, 'utf8')) as unknown;
+    const questions = validateQuestions(parsed, privateDefaultPath);
+    return {
+      source: 'private',
+      filePath: privateDefaultPath,
+      questions,
+    };
+  }
+
+  // Priority 4: Sample bank fallback (strictly disallowed in production)
+  if (isProd) {
+    throw new Error(
+      'Refusing to start in production without a private question bank; set QUESTIONS_PATH (e.g. Render Secret File) or QUESTIONS_JSON_BASE64',
+    );
+  }
+
+  const parsed = JSON.parse(readFileSync(samplePath, 'utf8')) as unknown;
+  const questions = validateQuestions(parsed, samplePath);
   return {
-    source,
-    filePath: chosenPath,
+    source: 'sample',
+    filePath: samplePath,
     questions,
   };
 }

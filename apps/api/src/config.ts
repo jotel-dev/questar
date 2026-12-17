@@ -41,6 +41,7 @@ export interface ApiConfig {
   contractId: string;
   xlmSacId: string;
   questionsPath: string | null;
+  questionsJsonBase64: string | null;
   submissionWindowSeconds: number;
   settlementBufferSeconds: number;
   sweeperIntervalMs: number;
@@ -99,6 +100,10 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
       overrides.questionsPath !== undefined
         ? overrides.questionsPath
         : env.QUESTIONS_PATH?.trim() || null,
+    questionsJsonBase64:
+      overrides.questionsJsonBase64 !== undefined
+        ? overrides.questionsJsonBase64
+        : env.QUESTIONS_JSON_BASE64?.trim() || null,
     submissionWindowSeconds:
       overrides.submissionWindowSeconds ??
       parsePositiveInt(env.SUBMISSION_WINDOW_SECONDS, 300, 'SUBMISSION_WINDOW_SECONDS'),

@@ -120,7 +120,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
   const ownsDb = !options.db;
   const db = options.db ?? (await createDatabase(config));
   const chain = options.chainClient ?? new SorobanChainClient(config);
-  const questionBank = options.questionBank ?? loadQuestionBank(config.questionsPath);
+  const questionBank =
+    options.questionBank ??
+    loadQuestionBank({
+      questionsPath: config.questionsPath,
+      questionsJsonBase64: config.questionsJsonBase64,
+      nodeEnv: config.nodeEnv,
+    });
   const nowSec: ClockFn = options.clock ?? (() => Math.floor(Date.now() / 1000));
 
   const app = Fastify({
