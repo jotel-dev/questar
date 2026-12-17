@@ -57,6 +57,16 @@ function parsePositiveInt(raw: string | undefined, fallback: number, name: strin
   return parsed;
 }
 
+export function parseCorsOrigins(raw: string): true | string[] {
+  const trimmed = raw.trim();
+  if (trimmed === '*') return true;
+  const list = trimmed
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter((entry) => entry.length > 0);
+  return list.length > 0 ? list : ['http://localhost:5173'];
+}
+
 export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
   const env = process.env;
   const nodeEnv = overrides.nodeEnv ?? env.NODE_ENV ?? 'development';
@@ -73,7 +83,7 @@ export function loadConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 
   const config: ApiConfig = {
     nodeEnv,
-    port: overrides.port ?? parsePositiveInt(env.API_PORT ?? env.PORT, 3001, 'API_PORT'),
+    port: overrides.port ?? parsePositiveInt(env.PORT ?? env.API_PORT, 3001, 'PORT'),
     host: overrides.host ?? env.API_HOST ?? '0.0.0.0',
     corsOrigin: overrides.corsOrigin ?? env.CORS_ORIGIN ?? 'http://localhost:5173',
     databaseUrl:

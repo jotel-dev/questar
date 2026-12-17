@@ -179,6 +179,7 @@ export function loadQuestionBank(
     } catch (err) {
       throw new Error(
         `Failed to base64-decode QUESTIONS_JSON_BASE64: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
       );
     }
     let parsed: unknown;
@@ -187,6 +188,7 @@ export function loadQuestionBank(
     } catch (err) {
       throw new Error(
         `QUESTIONS_JSON_BASE64 did not decode to valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
       );
     }
     const questions = validateQuestions(parsed, 'env:QUESTIONS_JSON_BASE64');

@@ -14,6 +14,7 @@ import {
   CONTRACT_TIMEOUT_SECONDS,
   QUESTIONS_PER_ROUND,
   loadConfig,
+  parseCorsOrigins,
   type ApiConfig,
 } from './config.js';
 import { createDatabase, type Database } from './db.js';
@@ -145,8 +146,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
     },
   );
 
+  const allowedOrigins = parseCorsOrigins(config.corsOrigin);
   await app.register(cors, {
-    origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(',').map((s) => s.trim()),
+    origin: (origin, cb) => {
+      if (!origin || allowedOrigins === true) {
+        cb(null, true);
+        return;
+      }
+      const normalized = origin.trim().replace(/\/+$/, '');
+      cb(null, allowedOrigins.includes(normalized));
+    },
     methods: ['GET', 'POST', 'OPTIONS'],
   });
 
@@ -897,7 +906,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<QuestarAp
       };
     });
 
-    let owedStroops: string | null = null;
+    let owedStroops: string | null;
     try {
       owedStroops = (await chain.getOwed(params.address, config.xlmSacId)).toString();
     } catch {
