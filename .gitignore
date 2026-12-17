@@ -11,3 +11,6 @@ test_snapshots/
 *.db-wal
 *.db-shm
 reference/
+apps/api/.pglite/
+apps/api/data/questions.json
+apps/api/data/*.private.json
