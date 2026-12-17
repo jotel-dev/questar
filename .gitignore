@@ -15,3 +15,5 @@ apps/api/.pglite/
 apps/api/data/questions.json
 apps/api/data/*.private.json
 apps/api/data/REVIEW.txt
+design/ui-reference.png
+design/*ui-reference*.png
