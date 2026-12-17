@@ -82,3 +82,22 @@ Created via `scripts/seed-demo-quest.ps1` from `verifier/data/demo-quest.seed.js
 | # | Step | Signer Alias | Transaction Hash | What It Proves |
 | --- | --- | --- | --- | --- |
 | 1 | `create_quest` | `sponsor` | [`06c23ba2761f9a4ce48409d903d15c7a5826660f8e32eb3141a493f04637066e`](https://stellar.expert/explorer/testnet/tx/06c23ba2761f9a4ce48409d903d15c7a5826660f8e32eb3141a493f04637066e) | Funded live 14-day Quest #3 with `200000000` stroops (20 XLM) for 20 winners (1 XLM each), bound to `verifier` (`GDBCUYB523KWTXNDEJICTVSQAM672S6QJM43SDLARBK3WB5CPTGQSOSQ`) and runtime-salted SHA-256 commitment. |
+
+---
+
+## Staking flow
+
+Executed end-to-end on Stellar Testnet against the deployed `questar-staking` contract `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` (XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) through the Phase 4 Fastify API (`apps/api/`) backed by the gitignored private 100-question bank (`questionBankSource: "private"`).
+
+- **Fresh Friendbot-funded test player (stored outside repo):** `GD5VIRV24ABWZK346IIBHCGLLIMXJTWNUFMKEYHHL7OLGX2IJD6G7WP2`
+- **Round ID:** `2` (`Mathematics`, stake `20000000` stroops / `2 XLM`, score `8 / 10` -> `1.5x` payout = `30000000` stroops / `3 XLM`)
+- **On-chain `get_commitment(2)`:** `bb9b4adb538a896769972ca8c897963cebbaa0f0ab973b50f6baf973c3fb8547`
+- **Recomputed `SHA-256(UTF-8(reveal.canonicalJson))` from `GET /api/rounds/2/reveal`:** `bb9b4adb538a896769972ca8c897963cebbaa0f0ab973b50f6baf973c3fb8547` (exact match)
+- **Final on-chain `get_accounting(XLM)`:** `{"locked":"0","owed":"0","pool":"9980000000"}` (`998 XLM`)
+
+| # | Step | Flow / Signer | Transaction Hash | What It Proves |
+| --- | --- | --- | --- | --- |
+| 1 | `stake` | Test player (`GD5VIRV24ABWZK346IIBHCGLLIMXJTWNUFMKEYHHL7OLGX2IJD6G7WP2`) | [`3057ef5d15868242ff289790d8aad11bb776bfd51014ef55feefa184dcb85c42`](https://stellar.expert/explorer/testnet/tx/3057ef5d15868242ff289790d8aad11bb776bfd51014ef55feefa184dcb85c42) | Staked `20000000` stroops (`2 XLM`) into Round #2 and locked full `2.0x` (`4 XLM`) reserve on-chain. |
+| 2 | `commit_round` | Fastify API `POST /api/round-questions` (SEP-53 authenticated; verifier `GANZW4D3QZBWKP5DA5D3I4EYPJK2QDQ6QBMFLO6ZFVIU2TDBD7BCMRJN`) | [`0bb3896d6a810de8c7fe3a42f6cf2ed4cea76fba8c1c19ceacd76fc569395a08`](https://stellar.expert/explorer/testnet/tx/0bb3896d6a810de8c7fe3a42f6cf2ed4cea76fba8c1c19ceacd76fc569395a08) | Verified Round #2 ownership/XLM asset on-chain, committed `bb9b4adb...3fb8547` before serving 10 sanitized questions, and awaited on-chain confirmation. |
+| 3 | `resolve` | Fastify API `POST /api/verify-round` (verifier `GANZW4D3QZBWKP5DA5D3I4EYPJK2QDQ6QBMFLO6ZFVIU2TDBD7BCMRJN`) | [`7846046655b115a9b53ae68bbd64d537d44a82172759cbe731bb7b14783d3619`](https://stellar.expert/explorer/testnet/tx/7846046655b115a9b53ae68bbd64d537d44a82172759cbe731bb7b14783d3619) | Scored submitted answers (`8 / 10`), settled `30000000` stroops (`3 XLM`, `1.5x`) to `owed`, released `1 XLM` unused reserve to `pool`, and unlocked `GET /api/rounds/2/reveal`. |
+| 4 | `withdraw` | Test player (`GD5VIRV24ABWZK346IIBHCGLLIMXJTWNUFMKEYHHL7OLGX2IJD6G7WP2`) | [`b93a436f104c93f57845cf1eecd4672b6d9e0e524a4f73250b25ad2ff82d969c`](https://stellar.expert/explorer/testnet/tx/b93a436f104c93f57845cf1eecd4672b6d9e0e524a4f73250b25ad2ff82d969c) | Player withdrew `30000000` stroops (`3 XLM`) directly from the contract (`final owed = 0`, `pool = 998 XLM`). |
