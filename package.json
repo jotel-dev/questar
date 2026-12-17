@@ -11,7 +11,29 @@
   },
   "scripts": {
     "dev": "node scripts/dev-runner.js",
+    "dev:web": "vite --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --port 5173",
+    "test": "vitest run",
+    "api:test": "npm --prefix apps/api test",
     "archive:verifier:test": "npm --prefix archive/verifier test",
     "archive:web:test": "npm --prefix archive/web test"
+  },
+  "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
+    "@stellar/stellar-sdk": "17.4.0",
+    "buffer": "6.0.3",
+    "lucide-react": "^0.511.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.8.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.2.4"
   }
 }
