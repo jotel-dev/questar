@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "note": "Small sample question bank committed for local development and automated tests. Keep the production question bank out of Git (apps/api/data/questions.json or QUESTIONS_PATH).",
+  "questions": [
+    {
+      "id": "math-01",
+      "category": "Mathematics",
+      "prompt": "What is the remainder when 2^10 is divided by 7?",
+      "options": ["1", "2", "4", "6"],
+      "answerIndex": 1
+    },
+    {
+      "id": "math-02",
+      "category": "Mathematics",
+      "prompt": "How many interior diagonals does a regular heptagon have?",
+      "options": ["10", "14", "18", "21"],
+      "answerIndex": 1
+    },
+    {
+      "id": "math-03",
+      "category": "Mathematics",
+      "prompt": "If log base 3 of x equals 4, what is the value of x?",
+      "options": ["12", "64", "81", "243"],
+      "answerIndex": 2
+    },
+    {
+      "id": "math-04",
+      "category": "Mathematics",
+      "prompt": "What is the determinant of the 2x2 matrix [[5, 3], [2, 4]]?",
+      "options": ["14", "17", "20", "26"],
+      "answerIndex": 0
+    },
+    {
+      "id": "math-05",
+      "category": "Mathematics",
+      "prompt": "What is the sum of the first six odd positive integers?",
+      "options": ["25", "30", "36", "42"],
+      "answerIndex": 2
+    },
+    {
+      "id": "math-06",
+      "category": "Mathematics",
+      "prompt": "A right triangle has legs of length 9 and 12. What is the length of its hypotenuse?",
+      "options": ["13", "15", "16", "18"],
+      "answerIndex": 1
+    },
+    {
+      "id": "math-07",
+      "category": "Mathematics",
+      "prompt": "What is the greatest common divisor of 84 and 126?",
+      "options": ["14", "21", "28", "42"],
+      "answerIndex": 3
+    },
+    {
+      "id": "math-08",
+      "category": "Mathematics",
+      "prompt": "In how many distinct ways can 4 different books be arranged on a shelf?",
+      "options": ["12", "16", "24", "32"],
+      "answerIndex": 2
+    },
+    {
+      "id": "math-09",
+      "category": "Mathematics",
+      "prompt": "What is the derivative of f(x) = 3x^3 - 5x with respect to x?",
+      "options": ["9x^2 - 5", "6x^2 - 5", "9x^3 - 5", "3x^2 - 5"],
+      "answerIndex": 0
+    },
+    {
+      "id": "math-10",
+      "category": "Mathematics",
+      "prompt": "Which integer is both a perfect square and a perfect cube strictly between 1 and 100?",
+      "options": ["27", "36", "64", "81"],
+      "answerIndex": 2
+    },
+    {
+      "id": "geo-01",
+      "category": "Geography",
+      "prompt": "Which strait separates the North Island and South Island of New Zealand?",
+      "options": ["Bass Strait", "Cook Strait", "Torres Strait", "Foveaux Strait"],
+      "answerIndex": 1
+    },
+    {
+      "id": "geo-02",
+      "category": "Geography",
+      "prompt": "Lake Titicaca straddles the border between Peru and which other country?",
+      "options": ["Ecuador", "Chile", "Bolivia", "Paraguay"],
+      "answerIndex": 2
+    },
+    {
+      "id": "geo-03",
+      "category": "Geography",
+      "prompt": "Which sovereign nation has the city of Astana as its capital?",
+      "options": ["Uzbekistan", "Kazakhstan", "Kyrgyzstan", "Turkmenistan"],
+      "answerIndex": 1
+    },
+    {
+      "id": "geo-04",
+      "category": "Geography",
+      "prompt": "The Okavango Delta is an inland river delta located in which African country?",
+      "options": ["Namibia", "Zambia", "Botswana", "Zimbabwe"],
+      "answerIndex": 2
+    },
+    {
+      "id": "geo-05",
+      "category": "Geography",
+      "prompt": "Which mountain range forms a natural boundary between Spain and France?",
+      "options": ["Apennines", "Carpathians", "Pyrenees", "Dinaric Alps"],
+      "answerIndex": 2
+    },
+    {
+      "id": "geo-06",
+      "category": "Geography",
+      "prompt": "Into which body of water does the Danube River empty?",
+      "options": ["Adriatic Sea", "Black Sea", "Aegean Sea", "Baltic Sea"],
+      "answerIndex": 1
+    },
+    {
+      "id": "geo-07",
+      "category": "Geography",
+      "prompt": "Which archipelago is home to the island of Luzon?",
+      "options": ["Indonesia", "Philippines", "Maldives", "Fiji"],
+      "answerIndex": 1
+    },
+    {
+      "id": "geo-08",
+      "category": "Geography",
+      "prompt": "Which desert occupies most of northern Chile and is known as the driest non-polar desert on Earth?",
+      "options": ["Patagonian Desert", "Atacama Desert", "Sechura Desert", "Monte Desert"],
+      "answerIndex": 1
+    },
+    {
+      "id": "geo-09",
+      "category": "Geography",
+      "prompt": "Which landlocked European microstate lies between Austria and Switzerland?",
+      "options": ["Andorra", "San Marino", "Liechtenstein", "Luxembourg"],
+      "answerIndex": 2
+    },
+    {
+      "id": "geo-10",
+      "category": "Geography",
+      "prompt": "What is the longest river flowing entirely within Italy?",
+      "options": ["Tiber", "Arno", "Adige", "Po"],
+      "answerIndex": 3
+    },
+    {
+      "id": "hist-01",
+      "category": "History",
+      "prompt": "Which treaty ended the Thirty Years' War in 1648?",
+      "options": ["Treaty of Utrecht", "Peace of Westphalia", "Treaty of Tordesillas", "Peace of Augsburg"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-02",
+      "category": "History",
+      "prompt": "In which century did the Mali Empire reach its peak under Mansa Musa?",
+      "options": ["11th century", "12th century", "14th century", "16th century"],
+      "answerIndex": 2
+    },
+    {
+      "id": "hist-03",
+      "category": "History",
+      "prompt": "Which ancient city was the capital of the Minoan civilization on Crete?",
+      "options": ["Mycenae", "Knossos", "Delphi", "Corinth"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-04",
+      "category": "History",
+      "prompt": "Who designed the first movable-type printing press used in Europe around 1440?",
+      "options": ["Aldus Manutius", "Johannes Gutenberg", "William Caxton", "Peter Schoeffer"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-05",
+      "category": "History",
+      "prompt": "Which Japanese era began in 1868 and ended feudal shogunate rule?",
+      "options": ["Edo period", "Taisho period", "Meiji period", "Heian period"],
+      "answerIndex": 2
+    },
+    {
+      "id": "hist-06",
+      "category": "History",
+      "prompt": "The Rosetta Stone, discovered in 1799, was inscribed with a decree honoring which ruler?",
+      "options": ["Ramesses II", "Ptolemy V", "Cleopatra VII", "Akhenaten"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-07",
+      "category": "History",
+      "prompt": "Which South American independence leader was known as El Libertador?",
+      "options": ["Jose de San Martin", "Simon Bolivar", "Bernardo O'Higgins", "Antonio Jose de Sucre"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-08",
+      "category": "History",
+      "prompt": "In what year was the Suez Canal officially opened to shipping?",
+      "options": ["1859", "1869", "1879", "1889"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-09",
+      "category": "History",
+      "prompt": "Which medieval trade confederation dominated commerce across the Baltic and North Seas?",
+      "options": ["Lombard League", "Hanseatic League", "Delian League", "Schmalkaldic League"],
+      "answerIndex": 1
+    },
+    {
+      "id": "hist-10",
+      "category": "History",
+      "prompt": "Which English monarch signed the Magna Carta at Runnymede in 1215?",
+      "options": ["Henry II", "Richard I", "King John", "Edward I"],
+      "answerIndex": 2
+    },
+    {
+      "id": "gk-01",
+      "category": "General Knowledge",
+      "prompt": "Which element on the periodic table has the chemical symbol W?",
+      "options": ["Wolframium", "Tungsten", "Tin", "Tantalum"],
+      "answerIndex": 1
+    },
+    {
+      "id": "gk-02",
+      "category": "General Knowledge",
+      "prompt": "In standard musical notation, how many lines make up a single staff?",
+      "options": ["4", "5", "6", "7"],
+      "answerIndex": 1
+    },
+    {
+      "id": "gk-03",
+      "category": "General Knowledge",
+      "prompt": "What SI unit is used to measure electrical capacitance?",
+      "options": ["Henry", "Farad", "Tesla", "Weber"],
+      "answerIndex": 1
+    },
+    {
+      "id": "gk-04",
+      "category": "General Knowledge",
+      "prompt": "Which planet in our solar system has the shortest sidereal rotation period?",
+      "options": ["Mercury", "Mars", "Jupiter", "Saturn"],
+      "answerIndex": 2
+    },
+    {
+      "id": "gk-05",
+      "category": "General Knowledge",
+      "prompt": "What part of the human eye controls the diameter of the pupil?",
+      "options": ["Cornea", "Retina", "Iris", "Sclera"],
+      "answerIndex": 2
+    },
+    {
+      "id": "gk-06",
+      "category": "General Knowledge",
+      "prompt": "In computing, which HTTP status code specifically indicates 'Too Many Requests'?",
+      "options": ["408", "418", "429", "503"],
+      "answerIndex": 2
+    },
+    {
+      "id": "gk-07",
+      "category": "General Knowledge",
+      "prompt": "Which gemstone is a red variety of the mineral corundum?",
+      "options": ["Garnet", "Ruby", "Spinel", "Tourmaline"],
+      "answerIndex": 1
+    },
+    {
+      "id": "gk-08",
+      "category": "General Knowledge",
+      "prompt": "Which chess piece can only ever move on squares of one color for the entire game?",
+      "options": ["Knight", "Bishop", "Rook", "Queen"],
+      "answerIndex": 1
+    },
+    {
+      "id": "gk-09",
+      "category": "General Knowledge",
+      "prompt": "At standard sea-level pressure, which gas makes up roughly 78 percent of Earth's dry atmosphere?",
+      "options": ["Oxygen", "Argon", "Nitrogen", "Carbon dioxide"],
+      "answerIndex": 2
+    },
+    {
+      "id": "gk-10",
+      "category": "General Knowledge",
+      "prompt": "Which architectural feature is a freestanding arched support built against an exterior wall in Gothic cathedrals?",
+      "options": ["Flying buttress", "Ionic column", "Coffer", "Pediment"],
+      "answerIndex": 0
+    }
+  ]
+}
