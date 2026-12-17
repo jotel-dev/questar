@@ -1,189 +1,125 @@
-# Questar — Deployment Guide (Stellar Testnet, XLM Only)
+# Questar — Click-by-Click Deployment Guide (Stellar Testnet, XLM Only)
 
-> **Security rule:** Never commit `.env` files, secret keys (`S...`), HMAC secrets, private question banks (`apps/api/data/questions.json`), or local `.db` files. Only environment variable **names** appear in this guide.
+This guide deploys the **Questar Staking** stack completely on free tiers:
+1. **Soroban Staking Contract** (`contracts/questar/`) — already live on Stellar Testnet at `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` (see [`docs/STAKING-DEPLOYMENT.md`](STAKING-DEPLOYMENT.md)).
+2. **Database** — **Neon Postgres** (free tier, TLS required, auto-scales to zero).
+3. **Backend API** (`apps/api/`) — Fastify 5 + TypeScript on **Render** (`plan: free`, Node 22) using the root [`render.yaml`](../render.yaml).
+4. **Web App** (`src/`) — Vite + React 19 + TypeScript SPA on **Vercel** from the **repository root** using the root [`vercel.json`](../vercel.json).
+
+> **Security rule:** Never commit `.env` files, secret keys (`S...`), `SESSION_HMAC_SECRET`, `DATABASE_URL`, `QUESTIONS_JSON_BASE64`, or `apps/api/data/questions.json`. Only environment variable **names** appear in this guide.
+>
+> **Verification scope note:** Local PGlite, live Stellar Testnet RPC/contract transactions, `buildPostgresPoolConfig`, Neon suspend/reconnect retry logic, multi-origin CORS, rate limiting, and production sample-bank refusal are all covered by automated tests (`npm --prefix apps/api test`, `npm test`). The live Neon Postgres connection path (`pg.Pool` via `DATABASE_URL`) is exercised when you deploy to Neon + Render following the steps below.
+
+*(Looking for the earlier Dec 15–16 sponsor-quest prototype? Its standalone deploy configs are preserved intact in [`archive/render.yaml`](../archive/render.yaml) and [`archive/web/vercel.json`](../archive/web/vercel.json).)*
 
 ---
 
-## Current Staking Stack (`contracts/questar/` + `apps/api/` + `src/`)
+## Environment Variable Reference (Names Only — No Values)
 
-1. **Soroban Staking Contract (`contracts/questar/`)** — deployed on Stellar Testnet at `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` (XLM only; see [`docs/STAKING-DEPLOYMENT.md`](STAKING-DEPLOYMENT.md)).
-2. **Fastify 5 API (`apps/api/`)** — Node 20+ TypeScript server using embedded **PGlite** locally and **PostgreSQL** (`DATABASE_URL`) in production.
-3. **Vite + React 19 + TypeScript Web App (`src/`)** — static SPA served on Vercel or any static host (Phase 5).
+### Backend API (`apps/api/` on Render via root `render.yaml`)
 
-### Fastify API Environment Variables (`apps/api/`)
-
-| Variable Name | Required | Purpose / Where Value Comes From |
+| Variable Name | Set Where | Purpose |
 | --- | --- | --- |
-| `NODE_ENV` | **Required in prod** | Set to `production`. Enables strict startup checks (requires `SESSION_HMAC_SECRET` and a **private** question bank; refuses to start if only `questions.sample.json` is available). |
-| `API_PORT` / `PORT` | Optional (`3001`) | Listening port (`PORT` is set automatically by Render/Railway). |
-| `DATABASE_URL` | **Required in prod** | PostgreSQL connection URL. Leave unset locally to use embedded PGlite (`PGLITE_DATA_DIR`). |
-| `SESSION_HMAC_SECRET` | **Required in prod** | Random 32+ byte hex secret used to sign 15-minute player session tokens. |
-| `VERIFIER_SECRET_KEY` | **Required** | Stellar Testnet secret key (`S...`) of the authorized `verifier` account configured on `questar-staking` (signs `commit_round` and `resolve`). |
-| `QUESTIONS_PATH` | **One of `QUESTIONS_PATH` or `QUESTIONS_JSON_BASE64` required in prod** | Absolute path to a private JSON question bank file on disk (for example, a **Render Secret File** mounted at `/etc/secrets/questions.json`). |
-| `QUESTIONS_JSON_BASE64` | **Alternative to `QUESTIONS_PATH`** | Base64-encoded UTF-8 JSON of the private question bank for hosts without mounted secret files. |
-| `QUESTAR_CONTRACT_ID` | Optional (default set) | Deployed `questar-staking` contract ID (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`). |
-| `XLM_SAC_ID` | Optional (default set) | Stellar Testnet native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`). |
-| `STELLAR_RPC_URL` | Optional (default set) | Stellar Testnet Soroban RPC URL (`https://soroban-testnet.stellar.org`). |
-| `STELLAR_NETWORK_PASSPHRASE` | Optional (default set) | `Test SDF Network ; September 2015`. |
-| `CORS_ORIGIN` | **Set in prod** | Allowed frontend origin(s), comma-separated (e.g. `https://<your-app>.vercel.app`). |
-| `SUBMISSION_WINDOW_SECONDS` | Optional (`300`) | Answer deadline in seconds after questions are served (must satisfy `SUBMISSION_WINDOW_SECONDS + SETTLEMENT_BUFFER_SECONDS < 7200`). |
-| `SETTLEMENT_BUFFER_SECONDS` | Optional (`600`) | Buffer before the 7,200s contract timeout reserved for verifier retries. |
-| `SWEEPER_INTERVAL_MS` | Optional (`15000`) | Interval for sweeping unsubmitted served rounds to `score = 0` and retrying pending settlements. |
-| `RATE_LIMIT_MAX` | Optional (`120`) | Max API requests per minute per IP (`/health` is exempt). |
+| `NODE_VERSION` | Pre-filled in `render.yaml` (`22`) | Node.js major version on Render. |
+| `NODE_ENV` | Pre-filled in `render.yaml` (`production`) | Enforces strict startup checks: requires `SESSION_HMAC_SECRET` and a **private** question bank (refuses to start if only `questions.sample.json` is present). |
+| `PORT` | Pre-filled / set by Render | Port the Fastify server binds on `0.0.0.0` (`PORT` takes precedence over `API_PORT`). |
+| `DATABASE_URL` | **Render Dashboard (`sync: false`)** | Neon Postgres connection URI (`postgresql://...?sslmode=require`). Tables and indexes are created automatically on first start (`initSchema`). |
+| `VERIFIER_SECRET_KEY` | **Render Dashboard (`sync: false`)** | Stellar Testnet secret key (`S...`) of the authorized `verifier` account (`GANZW4D3QZBWKP5DA5D3I4EYPJK2QDQ6QBMFLO6ZFVIU2TDBD7BCMRJN`) that signs `commit_round` and `resolve`. |
+| `SESSION_HMAC_SECRET` | **Render Dashboard (`sync: false`)** | Random 32+ byte hex secret for signing 15-minute player Bearer session tokens. |
+| `QUESTIONS_JSON_BASE64` | **Render Dashboard (`sync: false`)** | Base64-encoded UTF-8 JSON of your private question bank (copy silently with `scripts/copy-questions-b64.ps1`). Alternatively, mount a Render Secret File and set `QUESTIONS_PATH`. |
+| `QUESTIONS_PATH` | Optional alternative to `QUESTIONS_JSON_BASE64` | Path to a private question bank file on disk (for example, a Render Secret File at `/etc/secrets/questions.json`). |
+| `CORS_ORIGIN` | **Render Dashboard (`sync: false`)** | Comma-separated list of allowed frontend origins (no trailing slash needed; e.g. `https://<your-app>.vercel.app,http://localhost:5173`). |
+| `STELLAR_RPC_URL` | Pre-filled in `render.yaml` | Stellar Testnet Soroban RPC endpoint (`https://soroban-testnet.stellar.org`). |
+| `STELLAR_NETWORK_PASSPHRASE` | Pre-filled in `render.yaml` | `Test SDF Network ; September 2015`. |
+| `QUESTAR_CONTRACT_ID` | Pre-filled in `render.yaml` | Deployed `questar-staking` contract ID (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`). |
+| `XLM_SAC_ID` | Pre-filled in `render.yaml` | Native Testnet XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`). |
+| `SUBMISSION_WINDOW_SECONDS` | Pre-filled in `render.yaml` (`300`) | Answer deadline in seconds after questions are served (`SUBMISSION_WINDOW_SECONDS + SETTLEMENT_BUFFER_SECONDS < 7200`). |
+| `SETTLEMENT_BUFFER_SECONDS` | Pre-filled in `render.yaml` (`600`) | Safety margin before the 7,200-second on-chain timeout for verifier settlement retries. |
+| `SWEEPER_INTERVAL_MS` | Pre-filled in `render.yaml` (`15000`) | Background interval for sweeping unsubmitted served rounds to `score = 0` and retrying pending settlements. |
+| `RATE_LIMIT_MAX` | Pre-filled in `render.yaml` (`120`) | Max API requests per minute per IP (`/health` is exempt). |
 
-### Frontend Environment Variables (`src/`)
+### Web Frontend (`src/` on Vercel via root `vercel.json`)
 
 | Variable Name | Required | Purpose |
 | --- | --- | --- |
-| `VITE_API_URL` | **Required** | Live Fastify API base URL (`https://<your-api>.onrender.com`). |
-| `VITE_QUESTAR_CONTRACT_ID` | Optional (default set) | `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`. |
-| `VITE_XLM_SAC_ID` | Optional (default set) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`. |
-| `VITE_STELLAR_RPC_URL` | Optional (default set) | `https://soroban-testnet.stellar.org`. |
-| `VITE_STELLAR_NETWORK_PASSPHRASE` | Optional (default set) | `Test SDF Network ; September 2015`. |
-
-#### Providing the Private Question Bank on Hosts Without Gitignored Files
-- **Option A — Secret File (`QUESTIONS_PATH`):** Upload your local gitignored `apps/api/data/questions.json` as a Render Secret File (e.g. `/etc/secrets/questions.json`) and set `QUESTIONS_PATH=/etc/secrets/questions.json`.
-- **Option B — Environment Variable (`QUESTIONS_JSON_BASE64`):** Encode your private bank locally (without printing it to shared logs) and paste the base64 string into `QUESTIONS_JSON_BASE64` in your host's secret environment settings.
-- In `NODE_ENV=production`, `apps/api` refuses to start if neither a private file nor `QUESTIONS_JSON_BASE64` is provided (or if `QUESTIONS_PATH` points to `questions.sample.json`).
+| `VITE_API_URL` | **Required** | Your live Render API HTTPS URL (`https://<your-service>.onrender.com`, no trailing slash). |
+| `VITE_QUESTAR_CONTRACT_ID` | Optional (defaults to live Testnet ID) | `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`. |
+| `VITE_XLM_SAC_ID` | Optional (defaults to Testnet XLM SAC) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`. |
+| `VITE_STELLAR_RPC_URL` | Optional (defaults to Testnet RPC) | `https://soroban-testnet.stellar.org`. |
+| `VITE_STELLAR_NETWORK_PASSPHRASE` | Optional (defaults to Testnet) | `Test SDF Network ; September 2015`. |
 
 ---
 
-## Archived Sponsor-Quest Prototype (`archive/` — Dec 15–16, 2026)
+## Step 1: Create a Free Neon Postgres Database
 
-*The section below documents the earlier sponsor-funded commit-reveal prototype preserved in `archive/` (`archive/verifier/` + `archive/web/`).*
-
-Questar (archived prototype) deploys on free tiers with durable persistence:
-1. **Soroban Contract** (`contracts/questar`) — deployed on Stellar Testnet (see `docs/DEPLOYMENTS.md`).
-2. **Database** — **Turso** (hosted libSQL, Free Starter plan) storing quest questions, runtime-generated commitment salts, answer keys, and consumed single-use nonces durably across Render restarts/spin-downs.
-3. **Verifier Service** (`verifier/`) — Node 22+ Express API on **Render** (`plan: free`, no persistent disk required) using `render.yaml` at the repository root.
-4. **Web App** (`web/`) — Vite + React + TypeScript SPA on **Vercel** using `web/vercel.json` (production builds automatically disable and hide mock mode).
-
-> **Security rule:** Never commit `.env` files, secret keys (`S...`), Turso auth tokens, or local `.db` files. Only environment variable **names** appear in this guide.
+1. Sign in at [neon.tech](https://neon.tech) and click **New Project**.
+2. Name the project (e.g., `questar-testnet`), pick PostgreSQL 16+ and a region close to your Render region (e.g., US East / Ohio or Frankfurt), and click **Create Project**.
+3. On the project dashboard, open **Connect** and copy the **Connection string** (either the pooled `-pooler` or direct endpoint, ending with `?sslmode=require`).
+4. Keep this value ready for `DATABASE_URL` in Step 2. Do **not** paste it into any tracked file.
+   - `apps/api/src/db.ts` automatically configures TLS for Neon, keeps the pool compact (`max: 5`, `min: 0`), handles idle pool socket closures when Neon scales to zero, retries transient compute-wake errors, and creates all tables/indexes automatically on first start (`CREATE TABLE IF NOT EXISTS`).
 
 ---
 
-## Environment Variables (Names & Where Each Value Comes From)
+## Step 2: Deploy `apps/api` on Render Free Tier (`render.yaml`)
 
-### Verifier (`verifier/` on Render)
-
-| Variable Name | Required | Where the Value Comes From |
-| --- | --- | --- |
-| `NODE_VERSION` | Pre-filled in `render.yaml` | Node major version (`22+`, matches `engines.node`). |
-| `NODE_ENV` | Pre-filled in `render.yaml` | Production runtime mode (`production`). |
-| `PORT` | Pre-filled in `render.yaml` | Listening port Render routes traffic to (the server binds `0.0.0.0:$PORT`). |
-| `STELLAR_RPC_URL` | Pre-filled in `render.yaml` | Public Stellar Testnet Soroban RPC endpoint. |
-| `STELLAR_NETWORK_PASSPHRASE` | Pre-filled in `render.yaml` | Standard Stellar Testnet network passphrase. |
-| `QUESTAR_CONTRACT_ID` | Pre-filled in `render.yaml` | Deployed Testnet contract ID from `docs/DEPLOYMENTS.md`. |
-| `DRY_RUN` | Pre-filled in `render.yaml` | Disables dry-run so verified scores submit on-chain. |
-| `RATE_LIMIT_WINDOW_MS` | Pre-filled in `render.yaml` | Rate-limit window duration in milliseconds. |
-| `RATE_LIMIT_MAX` | Pre-filled in `render.yaml` | Max API requests per IP per window (`/health` is exempt). |
-| `TURSO_DATABASE_URL` | **Set in Render Dashboard** | Your Turso database `libsql://...` URL from Part 1 (for local offline dev/tests, `verifier/.env.example` uses a local `file:` URL). |
-| `TURSO_AUTH_TOKEN` | **Set in Render Dashboard** | Read/write auth token generated for your Turso database in Part 1 (secret; leave blank only for local `file:` URLs). |
-| `CORS_ORIGIN` | **Set in Render Dashboard** | Exact `https://...` origin(s) of your deployed Vercel web app (comma-separated if multiple). |
-| `VERIFIER_SECRET_KEY` | **Set in Render Dashboard** | Secret seed (`S...`) of your funded Testnet `verifier` account (entered only in Render's secret env UI — never committed). |
-
-### Web (`web/` on Vercel)
-
-| Variable Name | Required | Where the Value Comes From |
-| --- | --- | --- |
-| `VITE_QUESTAR_CONTRACT_ID` | **Required** | Deployed Testnet contract ID from `docs/DEPLOYMENTS.md`. |
-| `VITE_STELLAR_RPC_URL` | **Required** | Public Stellar Testnet Soroban RPC endpoint (see `web/.env.example`). |
-| `VITE_STELLAR_NETWORK_PASSPHRASE` | **Required** | Standard Stellar Testnet network passphrase (see `web/.env.example`). |
-| `VITE_VERIFIER_URL` | **Required** | Your live Render HTTPS service URL (`https://<service-name>.onrender.com`) from Part 2. |
-| `VITE_NATIVE_XLM_SAC_ID` | Optional | Testnet native XLM SAC contract ID from `docs/DEPLOYMENTS.md` (already the default). |
-| `VITE_USE_MOCK` | Dev-only | Ignored in production builds (`import.meta.env.PROD` forces live Testnet mode). |
-
----
-
-## Part 1: Create a Free Turso (libSQL) Database & Token
-
-### Option A: Turso Web Dashboard (no CLI install needed)
-
-1. Sign up / log in at [turso.tech](https://turso.tech) (free Starter plan).
-2. Click **Create Database**, name it (e.g., `questar-verifier`), pick a region close to your Render region, and click **Create**.
-3. Open the new database and click **Connect** (or **Create Token**):
-   - Copy the **Database URL** (`libsql://...`) — this will go into `TURSO_DATABASE_URL`.
-   - Generate a **Read & Write** auth token (select no expiration or a duration longer than judging) and copy it — this will go into `TURSO_AUTH_TOKEN`.
-
-### Option B: Turso CLI
-
-1. Install the Turso CLI and run `turso auth login`.
-2. Create the database: `turso db create questar-verifier`.
-3. Fetch the connection URL (goes into `TURSO_DATABASE_URL`): `turso db show questar-verifier --url`.
-4. Generate the auth token (goes into `TURSO_AUTH_TOKEN`): `turso db tokens create questar-verifier`.
-
-*(The verifier creates its `quests` and `nonces` tables automatically on first request — no manual SQL migrations needed.)*
-
----
-
-## Part 2: Deploy `/verifier` on Render Free Tier (`render.yaml`)
-
-1. Push your `main` branch to GitHub.
-2. Open the Render Dashboard and click **New +** → **Blueprint**.
-3. Connect your GitHub repository (`jotel-dev/questar`) and select branch `main`.
-4. Render detects `render.yaml` at the repo root (`plan: free`, no persistent disk, no `rootDir` override so `packages/questar-bindings` builds cleanly before `verifier`).
-5. When prompted for the four `sync: false` environment variables:
-   - `TURSO_DATABASE_URL` (from Part 1)
-   - `TURSO_AUTH_TOKEN` (from Part 1)
-   - `VERIFIER_SECRET_KEY` (your funded Testnet `verifier` secret seed)
-   - `CORS_ORIGIN` (temporarily enter `http://localhost:5173`; update to your Vercel URL in Part 3 Step 7)
-6. Click **Apply** and wait for the build to complete. Render runs:
-   - Build: `cd packages/questar-bindings && npm ci --include=dev && npm run build && cd ../../verifier && npm ci --include=dev && npm run build`
-   - Start: `cd verifier && npm start`
-7. Open `https://<your-render-service>.onrender.com/health` and verify the JSON shows:
+1. Make sure your latest commits are pushed to GitHub (`main` branch).
+2. On your local Windows machine, copy your private question bank to the clipboard as Base64 **without printing it**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\copy-questions-b64.ps1
+   ```
+3. In the [Render Dashboard](https://dashboard.render.com), click **New +** → **Blueprint**.
+4. Connect your GitHub repository (`jotel-dev/questar`) and select branch `main`. Render reads the root `render.yaml` (`rootDir: apps/api`, `plan: free`, `NODE_VERSION: 22`, `healthCheckPath: /health`, build `npm ci --include=dev && npm run build`, start `npm start`).
+5. Fill in the five `sync: false` environment variables prompted by Render:
+   - `DATABASE_URL`: your Neon Postgres URI from Step 1.
+   - `VERIFIER_SECRET_KEY`: your Testnet verifier secret key (`S...`).
+   - `SESSION_HMAC_SECRET`: a random 32+ byte hex secret (e.g. generated locally with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`).
+   - `QUESTIONS_JSON_BASE64`: paste directly from your clipboard (`Ctrl+V` from step 2 above).
+   - `CORS_ORIGIN`: temporarily set `http://localhost:5173` (you will add your Vercel URL in Step 3).
+6. Click **Apply** and wait for the build and `/health` check to turn green.
+7. Open `https://<your-render-service>.onrender.com/health` in your browser and confirm the JSON shows:
    - `"ok": true`
-   - `"dryRun": false`
-   - `"contractConfigured": true`
-   - `"verifierPublicKey"` matching your `verifier` public address (`G...`).
-8. Copy your live Render HTTPS base URL (no trailing slash) for Part 3.
+   - `"asset": "XLM"`
+   - `"db": "postgres"`
+   - `"questionBankSource": "private"`
+   - `"questionCount"` matching your private bank (e.g. `100`), with **no secrets** present.
+8. Copy your Render base URL (`https://<your-render-service>.onrender.com`, no trailing slash) for Step 3.
 
 ---
 
-## Part 3: Deploy `/web` on Vercel
+## Step 3: Deploy the Frontend (`src/`) on Vercel from the Repo Root
 
-1. Open the Vercel Dashboard and click **Add New…** → **Project**.
+1. Open the [Vercel Dashboard](https://vercel.com) and click **Add New…** → **Project**.
 2. Import your GitHub repository (`jotel-dev/questar`).
-3. Under **Root Directory**, click **Edit**, choose `web`, and keep **Include files outside the Root Directory in the Build Step** enabled (required so `../packages/questar-bindings` is visible).
-4. Leave **Install Command** at the default (`npm install`). `web/vercel.json` automatically configures:
-   - **Build Command**: `npm run vercel-build` (installs and builds `../packages/questar-bindings`, then runs `tsc -b && vite build`)
-   - **Output Directory**: `dist`
-   - **SPA Rewrite**: `/(.*) -> /index.html`
-5. Expand **Environment Variables** and add:
-   - `VITE_QUESTAR_CONTRACT_ID`
-   - `VITE_STELLAR_RPC_URL`
-   - `VITE_STELLAR_NETWORK_PASSPHRASE`
-   - `VITE_VERIFIER_URL` (your Render HTTPS URL from Part 2 Step 8)
-   - `VITE_NATIVE_XLM_SAC_ID` (optional)
-6. Click **Deploy** and copy your live Vercel URL (`https://<your-app>.vercel.app`).
-7. Return to **Render Dashboard → `questar-verifier` → Environment**, update `CORS_ORIGIN` to your exact Vercel URL (`https://<your-app>.vercel.app`), and click **Save Changes**.
-8. Open your Vercel URL, confirm the top bar shows **Testnet Contract** (not Mock Mode), and connect Freighter (or another Stellar wallet) on Testnet.
+3. Keep **Root Directory** at the **repository root** (`.`). Vercel automatically picks up the root [`vercel.json`](../vercel.json) (`framework: vite`, `buildCommand: npm run build`, `outputDirectory: dist`, SPA rewrite `/(.*) -> /index.html`).
+4. Expand **Environment Variables** and add:
+   - `VITE_API_URL` = `https://<your-render-service>.onrender.com` (from Step 2)
+   - *(Optional — defaults already match live Testnet)* `VITE_QUESTAR_CONTRACT_ID`, `VITE_XLM_SAC_ID`, `VITE_STELLAR_RPC_URL`, `VITE_STELLAR_NETWORK_PASSPHRASE`
+5. Click **Deploy** and copy your live Vercel URL (`https://<your-app>.vercel.app`).
+6. Return to **Render Dashboard → `questar-api` → Environment**, update `CORS_ORIGIN` to include your exact Vercel URL (comma-separated if you also allow local dev or preview domains):
+   ```text
+   https://<your-app>.vercel.app,http://localhost:5173
+   ```
+   Click **Save Changes** so Render redeploys with the updated CORS allowlist.
+7. Open your live Vercel URL, confirm the Testnet-only banner and live XLM pool balance load, connect **Varial** (formerly Freighter) or another Stellar Testnet wallet via Stellar Wallets Kit, and run a Practice or Staked round.
 
 ---
 
-## Part 4: Seed a Live 14-Day Demo Quest Against the Deployed Verifier
+## Troubleshooting
 
-Run the seed script once against your live Render URL so the deployed verifier generates a fresh runtime salt, persists the 10-question Stellar demo quest in Turso, and binds it to the new on-chain quest funded by `sponsor`:
+### 1. CORS Error in Browser Console (`No 'Access-Control-Allow-Origin' header`)
+- **Cause:** The browser's exact origin (`scheme + host`, e.g. `https://questar.vercel.app`) is not listed in Render's `CORS_ORIGIN`, or you are testing a Vercel preview URL (`https://questar-git-...vercel.app`) that wasn't added to the comma-separated list.
+- **Fix:** Add the exact origin(s) separated by commas in Render's `CORS_ORIGIN` variable (trailing slashes are stripped automatically by `parseCorsOrigins`), save, wait for Render to restart, and hard-refresh the browser.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\seed-demo-quest.ps1 -VerifierUrl "https://<your-render-service>.onrender.com"
-```
+### 2. First Request Times Out or Looks Like a Network Error (Cold Starts)
+- **Cause:** Both **Render Free** (spins down after ~15 minutes of inactivity, ~30–50s wake-up) and **Neon Free** (suspends compute after ~5 minutes of inactivity, ~1–5s wake-up) cold-start on the first request.
+- **Fix:** Open `https://<your-render-service>.onrender.com/health` once to warm both Render and Neon before demoing. `apps/api/src/db.ts` uses a 15-second connection timeout and automatic reconnect retries (`57P01`/`57P03`/`ECONNRESET`) so Neon wake-ups recover transparently without crashing the server.
 
-**Demo quest integrity note:** The 10 demo quest questions and answer key live in `verifier/data/demo-quest.seed.json` so judges can run the project reproducibly, while the commitment salt is generated randomly at runtime and kept only in the Turso / gitignored local libSQL database. For the demo quest, the integrity guarantee comes from the on-chain commit-reveal (`sha256(answers || salt) == answer_commit`), not from secrecy of the seed file.
+### 3. Neon Postgres Connection or SSL Errors (`no pg_hba.conf entry`, `self-signed certificate`, `ETIMEDOUT`)
+- **Cause:** `DATABASE_URL` is malformed (accidental quotes/spaces), missing credentials, or pointing at a revoked password / wrong host.
+- **Fix:**
+  - Re-copy the connection string from Neon **Connect** and make sure it includes `?sslmode=require` (no wrapping quotes).
+  - Verify `/health` returns `"db": "postgres"`. If you ever test against a non-Neon Postgres server with a self-signed TLS certificate, you can set `PGSSL_REJECT_UNAUTHORIZED=false` in that host's env settings (not needed for Neon).
 
----
-
-## Troubleshooting the 3 Most Likely Errors
-
-### 1. Render `/api/nonce` or `/api/quests/seed-demo` returns `500` (`SERVER_ERROR` / `UNAUTHORIZED` from Turso)
-- **Cause:** `TURSO_DATABASE_URL` or `TURSO_AUTH_TOKEN` is missing, malformed (e.g. accidental quotes/spaces), expired, or read-only.
-- **Fix:** Verify `TURSO_DATABASE_URL` starts with `libsql://` (or `https://`) and generate a fresh **Read & Write** token for `TURSO_AUTH_TOKEN` in Turso, save in Render, and retry `GET /api/nonce`.
-
-### 2. Browser console shows a CORS error (`No 'Access-Control-Allow-Origin' header`)
-- **Cause:** `CORS_ORIGIN` in Render does not exactly match the browser origin (missing `https://`, trailing `/`, or testing a Vercel preview URL not listed in `CORS_ORIGIN`). Note also that Render Free cold-starts take ~30–50 seconds after 15 minutes of inactivity, which can look like a network/CORS error on the very first request until the service wakes up.
-- **Fix:** Set `CORS_ORIGIN` to the exact origin(s), comma-separated (e.g. `https://questar.vercel.app,http://localhost:5173`), save, and warm `/health` before testing.
-
-### 3. `GET /api/quests/<id>/questions` returns `404` or `/health` shows `"verifierPublicKey": null` / `"dryRun": true`
-- **Cause:**
-  - `404` on questions: The quest was created on-chain without registering/seeding it on the deployed Render verifier (so Turso does not have that `questId` yet).
-  - `"verifierPublicKey": null`: `VERIFIER_SECRET_KEY` is missing or not a valid Stellar `S...` Ed25519 secret seed.
-- **Fix:** Inspect `/health` on Render first, confirm `VERIFIER_SECRET_KEY` and `DRY_RUN=false`, then run `scripts\seed-demo-quest.ps1 -VerifierUrl "https://<your-render-service>.onrender.com"`.
+### 4. Startup Fails with `"Refusing to start in production without a private question bank"`
+- **Cause:** `NODE_ENV=production` is set, and neither `QUESTIONS_JSON_BASE64` nor `QUESTIONS_PATH` (pointing to a non-sample file) is configured on the host (since `apps/api/data/questions.json` is gitignored).
+- **Fix:** Run `powershell -ExecutionPolicy Bypass -File scripts\copy-questions-b64.ps1` locally, paste the clipboard value into `QUESTIONS_JSON_BASE64` in Render (or upload `questions.json` as a Render Secret File and set `QUESTIONS_PATH=/etc/secrets/questions.json`), and redeploy. If `QUESTIONS_JSON_BASE64` fails JSON validation, make sure no extra prefix/quotes were pasted around the Base64 string.

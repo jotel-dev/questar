@@ -132,9 +132,28 @@ export function Results({
   }
 
   useEffect(() => {
-    if (result.mode === 'staked' && result.reveal) {
-      void runBrowserVerification(result.reveal);
-    }
+    if (result.mode !== 'staked' || !result.reveal) return;
+    let cancelled = false;
+    const reveal = result.reveal;
+    questarContract
+      .getCommitment(reveal.roundId)
+      .then((onChainHash) => verifyRevealCommitment(reveal, onChainHash))
+      .then((checked) => {
+        if (cancelled) return;
+        setVerifyError(null);
+        setVerification(checked);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setVerifyError(err instanceof Error ? err.message : String(err));
+        setVerification(null);
+      })
+      .finally(() => {
+        if (!cancelled) setVerifying(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [result.mode, result.reveal]);
 
   const multiplier = getMultiplierLabel(result.score);

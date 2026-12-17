@@ -83,12 +83,27 @@ export function Profile({
   }
 
   useEffect(() => {
-    if (!walletAddress) {
-      setProfile(null);
-      setXlmBalance(null);
-      return;
-    }
-    void loadProfileData(walletAddress);
+    if (!walletAddress) return;
+    let cancelled = false;
+    Promise.all([
+      fetchProfile(walletAddress),
+      questarContract.getXlmBalance(walletAddress).catch(() => null),
+    ])
+      .then(([prof, bal]) => {
+        if (cancelled) return;
+        setError(null);
+        setProfile(prof);
+        setXlmBalance(bal);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [walletAddress, owedStroops, activeRound?.id, activeRound?.status]);
 
   if (!walletAddress) {
