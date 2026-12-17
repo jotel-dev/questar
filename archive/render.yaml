@@ -1,0 +1,43 @@
+# Archived Render Blueprint for the earlier Questar Sponsor-Quest Verifier (Dec 15-16, 2026)
+#
+# Preserved intact inside archive/. The active Questar staking API blueprint lives at the repo root (`render.yaml`).
+# Runs on Render's FREE tier with no persistent disk by using a hosted Turso
+# (libSQL) database via TURSO_DATABASE_URL + TURSO_AUTH_TOKEN.
+services:
+  - type: web
+    name: questar-verifier-archive
+    runtime: node
+    plan: free
+    rootDir: archive
+    healthCheckPath: /health
+    buildCommand: >-
+      cd packages/questar-bindings && npm ci --include=dev && npm run build &&
+      cd ../../verifier && npm ci --include=dev && npm run build
+    startCommand: cd verifier && npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: STELLAR_RPC_URL
+        value: https://soroban-testnet.stellar.org
+      - key: STELLAR_NETWORK_PASSPHRASE
+        value: "Test SDF Network ; September 2015"
+      - key: QUESTAR_CONTRACT_ID
+        value: CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2
+      - key: DRY_RUN
+        value: "false"
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: RATE_LIMIT_MAX
+        value: "60"
+      - key: CORS_ORIGIN
+        sync: false
+      - key: VERIFIER_SECRET_KEY
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false

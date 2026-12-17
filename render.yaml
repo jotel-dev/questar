@@ -1,23 +1,22 @@
-# Render Blueprint for Questar Verifier (Stellar Testnet)
+# Render Blueprint for Questar Staking API (`apps/api`, Stellar Testnet, XLM Only)
 #
-# Runs on Render's FREE tier with no persistent disk by using a hosted Turso
-# (libSQL) database via TURSO_DATABASE_URL + TURSO_AUTH_TOKEN.
+# Runs on Render's FREE tier using Neon Postgres (`DATABASE_URL`) and a private
+# question bank provided via `QUESTIONS_JSON_BASE64` (or `QUESTIONS_PATH` secret file).
 #
 # Notes:
-# - rootDir is intentionally omitted (defaults to repo root) so buildCommand
-#   can build `archive/packages/questar-bindings` before `archive/verifier`.
 # - `--include=dev` is required on `npm ci` because `NODE_ENV=production` is set
-#   and `tsc` / `@types/*` live in devDependencies.
+#   and `typescript` / `@types/*` live in devDependencies.
+# - The server binds `0.0.0.0` on `PORT` (provided by Render) and exposes `/health`.
+# - Never commit secret values; all secrets use `sync: false` and are entered in the Render Dashboard.
 services:
   - type: web
-    name: questar-verifier
+    name: questar-api
     runtime: node
     plan: free
+    rootDir: apps/api
     healthCheckPath: /health
-    buildCommand: >-
-      cd archive/packages/questar-bindings && npm ci --include=dev && npm run build &&
-      cd ../../verifier && npm ci --include=dev && npm run build
-    startCommand: cd archive/verifier && npm start
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -25,23 +24,29 @@ services:
         value: production
       - key: PORT
         value: "10000"
+      - key: DATABASE_URL
+        sync: false
+      - key: VERIFIER_SECRET_KEY
+        sync: false
+      - key: SESSION_HMAC_SECRET
+        sync: false
+      - key: QUESTIONS_JSON_BASE64
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
       - key: STELLAR_RPC_URL
         value: https://soroban-testnet.stellar.org
       - key: STELLAR_NETWORK_PASSPHRASE
         value: "Test SDF Network ; September 2015"
       - key: QUESTAR_CONTRACT_ID
-        value: CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2
-      - key: DRY_RUN
-        value: "false"
-      - key: RATE_LIMIT_WINDOW_MS
-        value: "60000"
+        value: CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF
+      - key: XLM_SAC_ID
+        value: CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC
+      - key: SUBMISSION_WINDOW_SECONDS
+        value: "300"
+      - key: SETTLEMENT_BUFFER_SECONDS
+        value: "600"
+      - key: SWEEPER_INTERVAL_MS
+        value: "15000"
       - key: RATE_LIMIT_MAX
-        value: "60"
-      - key: CORS_ORIGIN
-        sync: false
-      - key: VERIFIER_SECRET_KEY
-        sync: false
-      - key: TURSO_DATABASE_URL
-        sync: false
-      - key: TURSO_AUTH_TOKEN
-        sync: false
+        value: "120"
