@@ -4,6 +4,8 @@
 
 > **Security & Testnet Notice:** Questar targets the **Stellar Testnet** only for testing, evaluation, and demonstration purposes. All smart contracts (current and archived) are **unaudited** — do not use real mainnet funds. No private keys or secrets (`S...`) are ever stored or committed to this repository.
 
+![Questar Dashboard on Stellar Testnet](docs/assets/questar-dashboard.png)
+
 ---
 
 ## What Questar Does & Who It Is For
@@ -33,7 +35,7 @@ An automated hash and line-level audit across every tracked file in this reposit
 | **Product & Architecture Design** | Game loop (*Stake. Play. Win.*), 4 trivia categories (Mathematics, Geography, History, General Knowledge), payout tiers (`10 = 2.0x`, `8–9 = 1.5x`, `7 = 1.2x`, `0–6 = 0.0x`), 3 modes (Stake & Win, Daily Challenge, Practice), 7,200-second timeout window, Fastify + PGlite/PostgreSQL backend stack, and SEP-53 challenge + 15-minute HMAC session flow. |
 | [`contracts/questar/src/`](contracts/questar/src/) (`lib.rs`, `storage.rs`, `types.rs`, `errors.rs`, `events.rs`, `test.rs`) | Written fresh from scratch on `soroban-sdk 30.0.0` (split across 6 modules vs. Quiza's single-file `contracts/quiza/src/lib.rs` on `soroban-sdk 26.1.1`). Reuses the core staking entrypoint model (`__constructor`, `stake`, `resolve`, `withdraw`, `claim_timeout`, `fund_pool`, `withdraw_pool`, `set_verifier`) and `pool`/`locked`/`owed` accounting concepts. |
 | [`apps/api/`](apps/api/) (`src/*.ts`, `test/*.ts`, `data/questions.sample.json`) | Written fresh from scratch in TypeScript on Fastify 5 + PGlite/PostgreSQL + `@stellar/stellar-sdk 17.4.0`. Reuses the high-level REST endpoint concepts (`/api/challenge`, `/api/session`, `/api/round-questions`, `/api/verify-round`, `/api/daily-challenge`, `/api/leaderboard`, `/api/profile/:address`) and SEP-53 + 15-minute HMAC session design; zero code or trivia questions copied from Quiza. |
-| [`src/`](src/) (`App.tsx`, `lib/*.ts`, `components/*.tsx`, `pages/*.tsx`, `styles.css`) | Written fresh from scratch in TypeScript (`src/lib/questarContract.ts`, React 19, Stellar Wallets Kit v2.8.0 with Varial/Freighter). Reuses the high-level page & modal layout (`Home`, `Quiz`, `Results`, `Profile`, `Leaderboard`, `StakeModal`, `ShareModal`, `Navbar`); zero components, CSS, or assets copied from Quiza. |
+| [`src/`](src/) (`App.tsx`, `lib/*.ts`, `components/*.tsx`, `pages/*.tsx`, `styles.css`) & [`public/assets/`](public/assets/) | Written fresh from scratch in TypeScript (`src/lib/questarContract.ts`, React 19, Stellar Wallets Kit v2.8.0 with Varial/Freighter, `lucide-react` icons, and transparent Questar brain-Q logo assets in `public/assets/`). Reuses the high-level page & modal flow (`Home`, `Quiz`, `Results`, `Profile`, `History`, `Leaderboard`, `StakeModal`, `ShareModal`); zero components, CSS, or assets copied from Quiza. |
 | [`scripts/dev-runner.js`](scripts/dev-runner.js) | Written fresh in ESM; reuses the concept of running `apps/api` (port `3001`) and root Vite (port `5173`) concurrently with prefixed logs and Windows `taskkill` cleanup (like `Quiza/scripts/dev-runner.js`). |
 | [`README.md`](README.md) | Reuses the payout table, API endpoint overview, and general section structure; rewritten fresh for Questar. |
 | [`LICENSE`](LICENSE) | Standard MIT License text with `Copyright (c) 2026 jotel-dev` (same license text as `Quiza/LICENSE`). |
@@ -48,7 +50,7 @@ An automated hash and line-level audit across every tracked file in this reposit
   - **Dec 16, 2026 (Phase 2):** Implemented the fresh Soroban staking contract in [`contracts/questar/`](contracts/questar/) with 25 Cargo tests and zero Clippy warnings.
   - **Dec 16, 2026 (Phase 3):** Deployed the fresh XLM-only `questar-staking` contract (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`) on Stellar Testnet with separate `questar-admin` and `questar-verifier` identities, configured XLM (`1–10 XLM`), funded `1,000 XLM`, and ran an on-chain `stake -> commit_round -> resolve -> withdraw` smoke test.
   - **Dec 16–17, 2026 (Phase 4 & Live API E2E):** Implemented the Fastify 5 + TypeScript backend API in [`apps/api/`](apps/api/) with PGlite/PostgreSQL storage, SEP-53 + 15-minute HMAC auth, 40-question committed sample bank + `QUESTIONS_PATH` / `QUESTIONS_JSON_BASE64` private bank loader with `NODE_ENV=production` refusal on sample-only, commit-before-serve on-chain verification, post-resolve-only reveal, Daily Challenge, Practice Mode, crash/timeout-safe settlement retry sweeper, 9 Vitest tests, and a complete live Testnet E2E staking round (Round #2 recorded in [`docs/TX-TRAIL.md`](docs/TX-TRAIL.md)).
-  - **Dec 17, 2026 (Phase 5):** Built the Vite + React 19 + TypeScript web app in [`src/`](src/) with Stellar Wallets Kit (`VarialModule` / formerly Freighter and other Testnet wallets), Stake & Win, Practice Mode, Daily Challenge, Leaderboard, Profile (`withdraw` + 7,200s `claim_timeout`), browser Web Crypto SHA-256 reveal verification against on-chain `get_commitment`, and 6 Vitest client tests.
+  - **Dec 17, 2026 (Phase 5 & UI Restyle):** Built and restyled the Vite + React 19 + TypeScript web app in [`src/`](src/) with Stellar Wallets Kit (`VarialModule` / formerly Freighter and other Testnet wallets), transparent Questar wordmark/icon assets in [`public/assets/`](public/assets/), left sidebar + mobile bottom navigation, live Testnet contract stats (`House Pool`, `Locked Reserves`, `Stake Limits`), Stake & Win, Practice Mode, Daily Challenge, Leaderboard, dedicated `History` view, Profile (`withdraw` + 7,200s `claim_timeout`), browser Web Crypto SHA-256 reveal verification against on-chain `get_commitment`, and 7 Vitest client tests.
 - **Concrete Technical Differences from Quiza:**
   1. **On-chain round commitment (`commit_round`), commit-before-serve & browser verification:** Questar adds verifier-only `commit_round(round_id, hash)` + `get_commitment` + `RoundCommitted` on-chain and rejects `resolve` on uncommitted rounds (`RoundNotCommitted`). `apps/api` commits the v1 canonical JSON SHA-256 hash and waits for on-chain confirmation before serving questions, reveals `(questions, answers, salt, canonicalJson)` **only** after on-chain `resolve` is confirmed (`GET /api/rounds/:roundId/reveal`), and the `Results` page independently recomputes `SHA-256(UTF-8(canonical_json))` in the browser via Web Crypto and compares it against `get_commitment(round_id)` fetched directly from Stellar Testnet. Quiza had no on-chain commitment or browser reveal verification.
   2. **Upfront `2.0x` reserve locking:** Questar moves `1.0x` from `pool` + `1.0x` player stake into `locked` (`2.0x`) on `stake`, preventing concurrent open rounds from oversubscribing the pool, and releases unused reserves on `resolve` or `claim_timeout`. Quiza locked only `1.0x` on `stake` and checked pool liquidity only at `resolve`.
@@ -76,7 +78,7 @@ An automated hash and line-level audit across every tracked file in this reposit
 | :--- | :--- | :--- |
 | **Soroban Staking Contract (`contracts/questar/`)** | **Implemented & Live on Testnet** | Deployed at `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`, funded with `1,000 XLM` (`998 XLM` after Round #1 smoke test and Round #2 full API E2E), 25 Cargo tests passing, Clippy clean. |
 | **Fastify 5 Backend API (`apps/api/`)** | **Implemented & Verified E2E on Testnet** | PGlite locally / Neon-ready PostgreSQL (`pg.Pool` SSL + reconnect retries) via `DATABASE_URL`, SEP-53 auth + 15-min HMAC sessions, XLM-only on-chain verification, `QUESTIONS_PATH` / `QUESTIONS_JSON_BASE64` private bank loader with `NODE_ENV=production` refusal on sample-only, multi-origin `CORS_ORIGIN`, rate limiting, commit-before-serve, single scoring, post-resolve-only reveal, Daily Challenge, Practice Mode, crash/timeout-safe retry sweeper. 12 Vitest tests passing. |
-| **TypeScript Frontend (`src/`)** | **Implemented & Built (Phase 5)** | Vite + React 19 + TypeScript (`Home`, `Quiz`, `Results`, `Profile`, `Leaderboard`, `StakeModal`, `ShareModal`, `Navbar`, `src/lib/questarContract.ts`, `src/lib/wallet.ts`, `src/lib/api.ts`). Stellar Wallets Kit v2.8.0 (including Varial / Freighter), browser SHA-256 commitment verification, `withdraw`, and `claim_timeout`. 6 Vitest client tests passing; `vite build` clean; **zero mock data in production builds**. |
+| **TypeScript Frontend (`src/`)** | **Implemented & Built (Phase 5)** | Vite + React 19 + TypeScript (`Home`, `Quiz`, `Results`, `Profile`, `History`, `Leaderboard`, `StakeModal`, `ShareModal`, `Navbar`, `src/lib/questarContract.ts`, `src/lib/wallet.ts`, `src/lib/api.ts`). Stellar Wallets Kit v2.8.0 (including Varial / Freighter), `lucide-react` icons, browser SHA-256 commitment verification, `withdraw`, and `claim_timeout`. 7 Vitest client tests passing; ESLint and `vite build` clean; **zero mock data in production builds**. |
 | **Local Dev Runner (`scripts/dev-runner.js`)** | **Implemented & Verified** | Runs `apps/api` (`http://127.0.0.1:3001`) and root Vite frontend (`http://localhost:5173`) concurrently via `npm run dev`. |
 | **Deployment Configs (`render.yaml`, `vercel.json`, `docs/DEPLOY.md`)** | **Ready for Hosting (Not Yet Deployed Live)** | Root `render.yaml` (`apps/api`, Node 22, Render free tier + Neon Postgres) and root `vercel.json` (frontend from repo root). Neon SSL/pool/reconnect, comma-separated `CORS_ORIGIN`, rate limiting, and `/health` are unit-tested locally (`apps/api/test/deploy.test.ts`); live Neon/Render/Vercel hosting has not been provisioned yet. |
 | **Mocked / Sample / Test-Only Components** | **Test-only / Sample** | `apps/api/data/questions.sample.json` is a 40-question sample bank committed for local dev/tests only (`NODE_ENV=production` refuses to boot with it). `apps/api/test/helpers.ts` uses an in-memory `ChainClient` + `TestClock` for deterministic fault-injection unit tests (live Testnet E2E is verified separately in [`docs/TX-TRAIL.md`](docs/TX-TRAIL.md)). `contracts/questar/src/test.rs` uses Soroban `testutils` and a local `FeeToken` stub. The frontend (`src/`) has **no mock mode or mock data**. |
@@ -238,11 +240,19 @@ questar/
 │           ├── errors.rs           # Typed Soroban contract errors
 │           ├── events.rs           # Contract events (incl. RoundCommitted, VerifierUpdated)
 │           └── test.rs             # 25 unit, commitment, auth, TTL, concurrency, and invariant tests
-├── docs/                           # Deployment & transaction records
+├── docs/                           # Deployment, screenshots & transaction records
+│   ├── assets/
+│   │   └── questar-dashboard.png   # Live desktop screenshot of the Testnet UI
 │   ├── STAKING-DEPLOYMENT.md       # Testnet deployment, hash format & smoke test for questar-staking
-│   ├── DEPLOY.md                   # Production deployment & env vars (incl. QUESTIONS_PATH / QUESTIONS_JSON_BASE64)
+│   ├── DEPLOY.md                   # Click-by-click Neon + Render + Vercel deployment guide
 │   ├── DEPLOYMENTS.md              # Testnet deployment record for the archived sponsor-quest contract
 │   └── TX-TRAIL.md                 # On-chain Testnet transaction trail (incl. "Staking flow" Round #2)
+├── public/
+│   └── assets/                     # Transparent Questar wordmark, brain-Q icon, favicon & hero graphic
+│       ├── favicon.png             # 64x64 transparent brain-Q favicon
+│       ├── hero-brain.png          # Deep cobalt brain-Q hero graphic
+│       ├── logo-icon.png           # 512x512 square transparent brain-Q mark
+│       └── logo-wordmark.png       # Transparent horizontal Questar wordmark
 ├── scripts/
 │   ├── copy-questions-b64.ps1      # Copies Base64 of gitignored private question bank to clipboard without printing
 │   ├── dev-runner.js               # Concurrent dev runner for apps/api (:3001) and Vite frontend (:5173)
@@ -256,14 +266,15 @@ questar/
 │   ├── lib/
 │   │   ├── api.ts                  # Typed REST client & 15-min sessionStorage session manager
 │   │   ├── questarContract.ts      # Soroban RPC client, wallet signing bridge, timeout recovery & Web Crypto SHA-256 reveal verifier
-│   │   ├── questarContract.test.ts # 6 Vitest tests for client math, reveal verification, timeout & stake validation
+│   │   ├── questarContract.test.ts # 7 Vitest tests for client math, Total Won, reveal verification, timeout & stake validation
 │   │   └── wallet.ts               # Stellar Wallets Kit v2.8.0 wrapper (Varial / Freighter & more)
 │   ├── pages/
-│   │   ├── Home.tsx                # Live pool stats, Stake & Win, Practice Mode, Daily Challenge & payout table
+│   │   ├── History.tsx             # Player round history, tx links, timeout recovery & reveal verification launch
+│   │   ├── Home.tsx                # Hero banner, live contract stats, Stake & Win, Practice, Daily Challenge & Top Players
 │   │   ├── Quiz.tsx                # 10-question timed quiz UI for staked and practice rounds
 │   │   ├── Results.tsx             # Score, payout, withdraw & browser SHA-256 vs on-chain commitment verification
 │   │   ├── Leaderboard.tsx         # Daily Challenge & All-Time XLM leaderboards
-│   │   └── Profile.tsx             # Wallet balance, withdraw owed XLM, 7,200s claim_timeout & round history
+│   │   └── Profile.tsx             # Wallet balance, Total Won, withdraw owed XLM, 7,200s claim_timeout & round history
 │   ├── App.tsx                     # Root application state & flow orchestration
 │   ├── main.tsx                    # React 19 entrypoint & Buffer polyfill
 │   ├── styles.css                  # Responsive mobile-friendly dark UI styles
@@ -322,12 +333,12 @@ To sign live Testnet `commit_round` and `resolve` transactions locally, set `VER
 ### 3. Run All Test Suites & Builds
 
 ```powershell
-# 1. Frontend lint, client tests (6 Vitest tests) & production bundle
+# 1. Frontend lint, client tests (7 Vitest tests) & production bundle
 npm run lint
 npm test
 npm run build
 
-# 2. Backend API lint, integration/deployment tests (12 Vitest tests) & TypeScript build
+# 2. Backend API lint, integration/deployment tests (13 Vitest tests) & TypeScript build
 npm --prefix apps/api run lint
 npm --prefix apps/api test
 npm --prefix apps/api run build
@@ -373,8 +384,8 @@ npm run archive:web:test
 
 | Component | Status | Contract ID / Explorer |
 | :--- | :--- | :--- |
-| **Questar Staking Contract (`questar-staking`)** | **Live (Testnet, XLM Only)** | `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` — [Stellar Expert ↗](https://stellar.expert/explorer/testnet/contract/CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF) |
-| **Native XLM (Testnet SAC)** | **Configured & Funded** (`1–10 XLM`, `998 XLM` pool after Rounds #1–#2) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` — [Stellar Expert ↗](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
+| **Questar Staking Contract (`questar-staking`)** | **Live (Testnet, XLM Only)** | `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF) |
+| **Native XLM (Testnet SAC)** | **Configured & Funded** (`1–10 XLM`, live pool tracked on-chain) | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` — [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
 | **Archived Sponsor-Quest Contract (`questar`)** | Archived | `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2` (see [`docs/DEPLOYMENTS.md`](docs/DEPLOYMENTS.md) and [`docs/TX-TRAIL.md`](docs/TX-TRAIL.md); not reused for staking) |
 
 ### Key Testnet Transactions (`questar-staking`)
