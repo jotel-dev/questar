@@ -12,6 +12,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "start": "node dist/index.js",
     "test": "vitest run"
   },
@@ -25,10 +26,14 @@
     "pg": "^8.16.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.15.0",
     "@types/pg": "^8.15.6",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "tsx": "^4.20.6",
     "typescript": "^5.8.3",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^3.2.4"
   }
 }
