@@ -55,7 +55,12 @@ function decodeSignatureBytes(signature: string): Buffer | null {
 
   try {
     const buf = Buffer.from(trimmed, 'base64');
-    return buf.length === 64 ? buf : null;
+    if (buf.length === 64) {
+      return buf;
+    }
+    // Some Freighter / Varial extension versions return a Buffer of base64 ASCII that gets base64-encoded once more.
+    const nested = Buffer.from(buf.toString('utf8').trim(), 'base64');
+    return nested.length === 64 ? nested : null;
   } catch {
     return null;
   }

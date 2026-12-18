@@ -12,7 +12,17 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: ['buffer'],
+    include: [
+      'buffer',
+      '@stellar/freighter-api',
+      '@lobstrco/signer-extension-api',
+      '@creit.tech/stellar-wallets-kit',
+      '@creit.tech/stellar-wallets-kit/modules/varial',
+      '@creit.tech/stellar-wallets-kit/modules/xbull',
+      '@creit.tech/stellar-wallets-kit/modules/lobstr',
+      '@creit.tech/stellar-wallets-kit/modules/hana',
+      '@creit.tech/stellar-wallets-kit/modules/klever',
+    ],
   },
   server: {
     port: 5173,

@@ -286,7 +286,28 @@ const CONTRACT_ERROR_MESSAGES: Record<number, string> = {
 };
 
 export function mapContractError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  if (err instanceof Error && err.name === 'WalletError') {
+    return err.message;
+  }
+
+  let raw: string;
+  if (err instanceof Error) {
+    raw = err.message;
+  } else if (typeof err === 'string') {
+    raw = err;
+  } else if (err && typeof err === 'object') {
+    const obj = err as { message?: unknown; error?: { message?: unknown } };
+    if (typeof obj.error?.message === 'string' && obj.error.message.trim()) {
+      raw = obj.error.message.trim();
+    } else if (typeof obj.message === 'string' && obj.message.trim()) {
+      raw = obj.message.trim();
+    } else {
+      raw = String(err);
+    }
+  } else {
+    raw = String(err);
+  }
+
   const match = /Error\(Contract,\s*#(\d+)\)/.exec(raw);
   if (match?.[1]) {
     const code = Number.parseInt(match[1], 10);
@@ -294,8 +315,8 @@ export function mapContractError(err: unknown): string {
       return `${CONTRACT_ERROR_MESSAGES[code]} (Contract #${code})`;
     }
   }
-  if (/User declined|rejected|cancelled/i.test(raw)) {
-    return 'Transaction was cancelled in your wallet.';
+  if (/User declined|rejected|cancelled|closed the modal/i.test(raw)) {
+    return 'Wallet request was cancelled or rejected in your wallet.';
   }
   if (/Account not found/i.test(raw)) {
     return 'Testnet account is not funded yet. Fund your address with Stellar Testnet Friendbot first.';
