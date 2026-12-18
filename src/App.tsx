@@ -135,10 +135,7 @@ export function App() {
       setWalletAddress(connected.address);
       setWalletName(connected.walletName);
     } catch (err) {
-      const msg = mapContractError(err);
-      if (!/cancelled/i.test(msg)) {
-        setActionError(msg);
-      }
+      setActionError(mapContractError(err));
       throw err;
     } finally {
       setConnecting(false);
@@ -399,6 +396,8 @@ export function App() {
         walletName={walletName}
         connecting={connecting}
         owedStroops={owedStroops}
+        walletError={actionError}
+        onDismissWalletError={() => setActionError(null)}
         onConnect={() => void handleConnectWallet().catch(() => {})}
         onDisconnect={() => void handleDisconnectWallet()}
       >
@@ -413,7 +412,7 @@ export function App() {
             loadingChain={loadingChain}
             chainError={chainError}
             actionBusy={actionBusy}
-            actionError={actionError}
+            actionError={null}
             onRefreshChain={() => void refreshChainState(walletAddress)}
             onOpenStakeModal={(cat) => {
               setStakeModalCategory(cat);
@@ -445,7 +444,7 @@ export function App() {
             owedStroops={owedStroops}
             withdrawTxHash={withdrawTxHash}
             actionBusy={actionBusy}
-            actionError={actionError}
+            actionError={null}
             onWithdraw={handleWithdraw}
             onRevealLoaded={handleRevealLoaded}
             onPlayAgain={() => {
@@ -463,7 +462,7 @@ export function App() {
             owedStroops={owedStroops}
             activeRound={activeRound}
             actionBusy={actionBusy}
-            actionError={actionError}
+            actionError={null}
             lastActionTx={lastActionTx}
             onConnectWallet={() => void handleConnectWallet().catch(() => {})}
             onWithdraw={handleWithdraw}

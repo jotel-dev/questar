@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Trophy,
   User,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { formatXlm, shortAddress } from '../lib/questarContract';
@@ -25,6 +27,8 @@ interface AppShellProps {
   walletName: string | null;
   connecting: boolean;
   owedStroops: bigint;
+  walletError?: string | null;
+  onDismissWalletError?: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
   children: React.ReactNode;
@@ -49,6 +53,8 @@ export function Navbar({
   walletName,
   connecting,
   owedStroops,
+  walletError,
+  onDismissWalletError,
   onConnect,
   onDisconnect,
   children,
@@ -234,7 +240,31 @@ export function Navbar({
             </div>
           </header>
 
-          <main className="page-shell">{children}</main>
+          <main className="page-shell">
+            {walletError && (
+              <div
+                className="alert alert-error row-between"
+                role="alert"
+                style={{ marginBottom: '1rem', alignItems: 'center' }}
+              >
+                <div className="row" style={{ alignItems: 'flex-start', flex: 1 }}>
+                  <AlertCircle size={18} strokeWidth={1.9} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                  <span>{walletError}</span>
+                </div>
+                {onDismissWalletError && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onDismissWalletError}
+                    aria-label="Dismiss wallet error"
+                  >
+                    <X size={14} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {children}
+          </main>
         </div>
       </div>
 
