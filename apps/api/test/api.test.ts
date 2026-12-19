@@ -18,7 +18,7 @@ import { InMemoryChainClient, TestClock, authenticatePlayer } from './helpers.js
 
 const TEST_HMAC_SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-describe('Questar API (Phase 4)', () => {
+describe('Questar API', () => {
   const openContexts: QuestarAppContext[] = [];
 
   async function setup(

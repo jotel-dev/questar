@@ -123,10 +123,10 @@ const hasApi = existsSync(apiPkg);
 const hasWeb = existsSync(webViteConfig) && hasRootScript('dev:web');
 
 if (!hasApi && !hasWeb) {
-  console.log('[dev-runner] Neither apps/api nor the root Vite frontend is scaffolded yet.');
-  console.log('[dev-runner] Planned services:');
-  console.log('  - Fastify API   (apps/api) -> http://localhost:3001 (Phase 4)');
-  console.log('  - Vite Frontend (src/)     -> http://localhost:5173 (Phase 5)');
+  console.log('[dev-runner] Both apps/api and the root Vite frontend folder are missing.');
+  console.log('[dev-runner] Expected services:');
+  console.log('  - Fastify API   (apps/api) -> http://localhost:3001');
+  console.log('  - Vite Frontend (src/)     -> http://localhost:5173');
   process.exit(0);
 }
 
@@ -136,7 +136,7 @@ if (hasApi) {
     API_PORT: process.env.API_PORT || '3001',
   });
 } else {
-  console.log('[dev-runner] Skipping apps/api (not created yet — planned for Phase 4).');
+  console.log('[dev-runner] Skipping apps/api (API folder is missing).');
 }
 
 if (hasWeb) {
@@ -145,5 +145,5 @@ if (hasWeb) {
     PORT: '5173',
   });
 } else {
-  console.log('[dev-runner] Skipping root Vite frontend (not created yet — planned for Phase 5).');
+  console.log('[dev-runner] Skipping root Vite frontend (frontend folder is missing).');
 }
