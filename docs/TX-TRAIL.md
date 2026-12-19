@@ -1,7 +1,11 @@
 # Questar — Testnet End-to-End Transaction Trail
 
+> **Note:** The active Questar staking contract (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`) transactions are in [Staking flow](#staking-flow) below (including local API E2E Round #2 and live production Rounds #6 and #7). The first three sections below preserve the earlier Dec 15–16 archived sponsor-quest prototype (`CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2`, moved to [`archive/`](../archive/)).
+
+## Archived Sponsor-Quest Prototype (`CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2`)
+
 Produced by running `scripts/e2e-testnet.ps1 -DeadlineSeconds 120` against the
-deployed Questar contract `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2`
+archived Questar sponsor-quest contract `CDDSGRKHZQAZPYJIETYOET3IDW5TYP6FKZRLAAVCBUHVRGKOXP6BHKQ2`
 on Stellar Testnet using the native XLM Stellar Asset Contract
 (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`).
 
@@ -87,13 +91,15 @@ Created via `scripts/seed-demo-quest.ps1` from `verifier/data/demo-quest.seed.js
 
 ## Staking flow
 
-Executed end-to-end on Stellar Testnet against the deployed `questar-staking` contract `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` (XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) through the Phase 4 Fastify API (`apps/api/`) backed by the gitignored private 100-question bank (`questionBankSource: "private"`).
+Executed end-to-end on Stellar Testnet against the deployed `questar-staking` contract `CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF` (XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) through the Fastify API (`apps/api/`) backed by the gitignored private 100-question bank (`questionBankSource: "private"`).
+
+### Round #2 — Local API E2E (Dec 17, 2026)
 
 - **Fresh Friendbot-funded test player (stored outside repo):** `GD5VIRV24ABWZK346IIBHCGLLIMXJTWNUFMKEYHHL7OLGX2IJD6G7WP2`
 - **Round ID:** `2` (`Mathematics`, stake `20000000` stroops / `2 XLM`, score `8 / 10` -> `1.5x` payout = `30000000` stroops / `3 XLM`)
 - **On-chain `get_commitment(2)`:** `bb9b4adb538a896769972ca8c897963cebbaa0f0ab973b50f6baf973c3fb8547`
 - **Recomputed `SHA-256(UTF-8(reveal.canonicalJson))` from `GET /api/rounds/2/reveal`:** `bb9b4adb538a896769972ca8c897963cebbaa0f0ab973b50f6baf973c3fb8547` (exact match)
-- **Final on-chain `get_accounting(XLM)`:** `{"locked":"0","owed":"0","pool":"9980000000"}` (`998 XLM`)
+- **On-chain `get_accounting(XLM)` after Round #2:** `{"locked":"0","owed":"0","pool":"9980000000"}` (`998 XLM`)
 
 | # | Step | Flow / Signer | Transaction Hash | What It Proves |
 | --- | --- | --- | --- | --- |
@@ -101,3 +107,21 @@ Executed end-to-end on Stellar Testnet against the deployed `questar-staking` co
 | 2 | `commit_round` | Fastify API `POST /api/round-questions` (SEP-53 authenticated; verifier `GANZW4D3QZBWKP5DA5D3I4EYPJK2QDQ6QBMFLO6ZFVIU2TDBD7BCMRJN`) | [`0bb3896d6a810de8c7fe3a42f6cf2ed4cea76fba8c1c19ceacd76fc569395a08`](https://stellar.expert/explorer/testnet/tx/0bb3896d6a810de8c7fe3a42f6cf2ed4cea76fba8c1c19ceacd76fc569395a08) | Verified Round #2 ownership/XLM asset on-chain, committed `bb9b4adb...3fb8547` before serving 10 sanitized questions, and awaited on-chain confirmation. |
 | 3 | `resolve` | Fastify API `POST /api/verify-round` (verifier `GANZW4D3QZBWKP5DA5D3I4EYPJK2QDQ6QBMFLO6ZFVIU2TDBD7BCMRJN`) | [`7846046655b115a9b53ae68bbd64d537d44a82172759cbe731bb7b14783d3619`](https://stellar.expert/explorer/testnet/tx/7846046655b115a9b53ae68bbd64d537d44a82172759cbe731bb7b14783d3619) | Scored submitted answers (`8 / 10`), settled `30000000` stroops (`3 XLM`, `1.5x`) to `owed`, released `1 XLM` unused reserve to `pool`, and unlocked `GET /api/rounds/2/reveal`. |
 | 4 | `withdraw` | Test player (`GD5VIRV24ABWZK346IIBHCGLLIMXJTWNUFMKEYHHL7OLGX2IJD6G7WP2`) | [`b93a436f104c93f57845cf1eecd4672b6d9e0e524a4f73250b25ad2ff82d969c`](https://stellar.expert/explorer/testnet/tx/b93a436f104c93f57845cf1eecd4672b6d9e0e524a4f73250b25ad2ff82d969c) | Player withdrew `30000000` stroops (`3 XLM`) directly from the contract (`final owed = 0`, `pool = 998 XLM`). |
+
+### Rounds #6 and #7 — Live Production Deployment (Dec 18, 2026)
+
+Executed through the live hosted frontend (`https://questar-game.vercel.app`) and Render + Neon Postgres API (`https://questar-api.onrender.com`) using Varial wallet (`GBWBXAM6L3LIFPGM37TGXHKCHVZNNMA5AVCLEEK4DGDT4DZSBLB4EVLT`), verified read-only against Stellar Testnet RPC/Horizon and `GET /api/rounds/{6,7}/reveal`.
+
+- **Round #6:** `1 XLM` stake (`10000000` stroops), score `3 / 10` (`0.0x` -> stake retained in pool), on-chain `get_commitment(6)` = `3956574098b4d86e13354265b1dc1c7c2c1b3e4ff96d8662298abef04f7d7175` (matches `SHA-256(UTF-8(reveal.canonicalJson))`).
+- **Round #7:** `2 XLM` stake (`20000000` stroops), score `8 / 10` (`1.5x` -> `3 XLM` / `30000000` stroops payout & withdrawal), on-chain `get_commitment(7)` = `6769dcc69ce2d64684705d6222f205f142f379253cfde91c94924fa5180c50da` (matches `SHA-256(UTF-8(reveal.canonicalJson))`).
+- **On-chain `get_accounting(XLM)` after Round #7 (`round_count = 7`):** `{"locked":"0","owed":"0","pool":"10000000000"}` (`1,000 XLM`).
+
+| # | Round & Step | Flow / Signer | Transaction Hash | What It Proves |
+| --- | --- | --- | --- | --- |
+| 1 | Round #6 `stake` | Player (`GBWBXAM6...LB4EVLT`) | [`82acdc70f647cf14767650d619e7b188cf74e1a606b82195439284efdf7e1495`](https://stellar.expert/explorer/testnet/tx/82acdc70f647cf14767650d619e7b188cf74e1a606b82195439284efdf7e1495) | Opened Round #6 with `1 XLM` stake (`2 XLM` locked reserve) from live Vercel frontend. |
+| 2 | Round #6 `commit_round` | Live Render API (verifier `GANZW4D3...D7BCMRJN`) | [`ed73662f16df4a194c3c5147c493b944d3a46f2169b11ce1bfaa1329b6a826f4`](https://stellar.expert/explorer/testnet/tx/ed73662f16df4a194c3c5147c493b944d3a46f2169b11ce1bfaa1329b6a826f4) | Committed `39565740...4f7d7175` on-chain before serving Round #6 questions. |
+| 3 | Round #6 `resolve` | Live Render API (verifier `GANZW4D3...D7BCMRJN`) | [`2910894d171614f4dac3da377a3c1ed2d22a030d27cd9576e30a9ca2e0d5889f`](https://stellar.expert/explorer/testnet/tx/2910894d171614f4dac3da377a3c1ed2d22a030d27cd9576e30a9ca2e0d5889f) | Resolved Round #6 (`score = 3`, `payout = 0`), returning `2 XLM` (`1 XLM` house reserve + `1 XLM` player stake) to `pool` and unlocking reveal. |
+| 4 | Round #7 `stake` | Player (`GBWBXAM6...LB4EVLT`) | [`065b55383da462d70ee35278cf2e985e5b3cc0d3748b8f6810bf935523ca082d`](https://stellar.expert/explorer/testnet/tx/065b55383da462d70ee35278cf2e985e5b3cc0d3748b8f6810bf935523ca082d) | Opened Round #7 with `2 XLM` stake (`4 XLM` locked reserve) from live Vercel frontend. |
+| 5 | Round #7 `commit_round` | Live Render API (verifier `GANZW4D3...D7BCMRJN`) | [`47f8d55018e86d9f3966c4b3c84aef4e79e0dab247570aab0e0bc67140750e31`](https://stellar.expert/explorer/testnet/tx/47f8d55018e86d9f3966c4b3c84aef4e79e0dab247570aab0e0bc67140750e31) | Committed `6769dcc6...180c50da` on-chain before serving Round #7 questions. |
+| 6 | Round #7 `resolve` | Live Render API (verifier `GANZW4D3...D7BCMRJN`) | [`c9ee27dfbfe1dde6a4f1d34f1f405508b96b329aaf49ac73dc6f51a996df14da`](https://stellar.expert/explorer/testnet/tx/c9ee27dfbfe1dde6a4f1d34f1f405508b96b329aaf49ac73dc6f51a996df14da) | Resolved Round #7 (`score = 8`, `1.5x` = `3 XLM` owed, `1 XLM` unused reserve returned to `pool`) and unlocked reveal. |
+| 7 | Round #7 `withdraw` | Player (`GBWBXAM6...LB4EVLT`) | [`c81b30b22345b865ab4ed1621b56119bed77355dc2f9a62fd5f06f5073619b43`](https://stellar.expert/explorer/testnet/tx/c81b30b22345b865ab4ed1621b56119bed77355dc2f9a62fd5f06f5073619b43) | Player withdrew `3 XLM` directly from the contract (`owed = 0`). |

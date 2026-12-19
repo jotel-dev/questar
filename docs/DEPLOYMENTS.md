@@ -1,8 +1,10 @@
-# Questar — Stellar Testnet Deployments
+# Questar — Archived Sponsor-Quest Prototype Deployment (Stellar Testnet)
+
+> **Archived prototype:** This record documents the earlier Dec 15–16 sponsor-funded quest prototype now preserved in [`archive/`](../archive/). For the **active** Questar XLM staking deployment (`CAPO6ZZKK3AKTUBQ7K7CCA64CWYCDWAJHUDSPRXWJ5LTGMQEQ5ADZXUF`), see [`docs/STAKING-DEPLOYMENT.md`](STAKING-DEPLOYMENT.md).
 
 All deployments are **Stellar Testnet only** (`Test SDF Network ; September 2015`).
 
-## Current Testnet Deployment
+## Archived Testnet Deployment (`archive/contracts/questar/`)
 
 | Field | Value |
 | --- | --- |
@@ -34,4 +36,4 @@ All deployments are **Stellar Testnet only** (`Test SDF Network ; September 2015
 
 ## Demo Quest Integrity Note
 
-The 10-question Stellar Protocol 30 demo quest is seeded from `verifier/data/demo-quest.seed.json` so judges can run the project reproducibly, while the commitment salt is generated at runtime and stored only in the gitignored SQLite database (`verifier/data/questar-verifier.db`). For the demo quest, the integrity guarantee comes from the on-chain commit-reveal (`sha256(answers || salt) == answer_commit`), not from secrecy of the seed file.
+The 10-question Stellar Protocol 30 demo quest is seeded from `archive/verifier/data/demo-quest.seed.json` so judges can inspect the archived prototype reproducibly, while the commitment salt is generated at runtime and stored only in the gitignored SQLite database (`archive/verifier/data/questar-verifier.db`). For the demo quest, the integrity guarantee comes from the on-chain commit-reveal (`sha256(answers || salt) == answer_commit`), not from secrecy of the seed file.

@@ -8,7 +8,7 @@ This guide deploys the **Questar Staking** stack completely on free tiers:
 
 > **Security rule:** Never commit `.env` files, secret keys (`S...`), `SESSION_HMAC_SECRET`, `DATABASE_URL`, `QUESTIONS_JSON_BASE64`, or `apps/api/data/questions.json`. Only environment variable **names** appear in this guide.
 >
-> **Verification scope note:** Local PGlite, live Stellar Testnet RPC/contract transactions, `buildPostgresPoolConfig`, Neon suspend/reconnect retry logic, multi-origin CORS, rate limiting, and production sample-bank refusal are all covered by automated tests (`npm --prefix apps/api test`, `npm test`). The live Neon Postgres connection path (`pg.Pool` via `DATABASE_URL`) is exercised when you deploy to Neon + Render following the steps below.
+> **Live deployment & verification:** This stack is live on Stellar Testnet at [`https://questar-game.vercel.app`](https://questar-game.vercel.app) (Vercel) and [`https://questar-api.onrender.com/health`](https://questar-api.onrender.com/health) (Render Free + Neon Postgres, reporting `"db": "postgres"` and `"questionBankSource": "private"`). Local PGlite, live Stellar Testnet RPC/contract transactions, `buildPostgresPoolConfig`, Neon suspend/reconnect retry logic, multi-origin CORS, rate limiting, and production sample-bank refusal are covered by automated tests (`npm --prefix apps/api test`, `npm test`).
 
 *(Looking for the earlier Dec 15–16 sponsor-quest prototype? Its standalone deploy configs are preserved intact in [`archive/render.yaml`](../archive/render.yaml) and [`archive/web/vercel.json`](../archive/web/vercel.json).)*
 
@@ -107,7 +107,7 @@ This guide deploys the **Questar Staking** stack completely on free tiers:
 ## Troubleshooting
 
 ### 1. CORS Error in Browser Console (`No 'Access-Control-Allow-Origin' header`)
-- **Cause:** The browser's exact origin (`scheme + host`, e.g. `https://questar.vercel.app`) is not listed in Render's `CORS_ORIGIN`, or you are testing a Vercel preview URL (`https://questar-git-...vercel.app`) that wasn't added to the comma-separated list.
+- **Cause:** The browser's exact origin (`scheme + host`, e.g. `https://questar-game.vercel.app`) is not listed in Render's `CORS_ORIGIN`, or you are testing a Vercel preview URL (`https://questar-game-git-...vercel.app`) that wasn't added to the comma-separated list.
 - **Fix:** Add the exact origin(s) separated by commas in Render's `CORS_ORIGIN` variable (trailing slashes are stripped automatically by `parseCorsOrigins`), save, wait for Render to restart, and hard-refresh the browser.
 
 ### 2. First Request Times Out or Looks Like a Network Error (Cold Starts)
