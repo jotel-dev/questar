@@ -1,3 +1,4 @@
+import { requestApiText } from './serverRequest';
 import type { PublicQuestion, RevealData } from './questarContract';
 
 export const CATEGORIES = [
@@ -149,14 +150,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, headers });
-  } catch {
-    throw new Error(`Could not reach Questar API at ${getApiBaseUrl()}. Make sure the backend is running.`);
-  }
-
-  const text = await res.text();
+  const { res, text } = await requestApiText(url, { ...init, headers });
   let json: Record<string, unknown> = {};
   if (text) {
     try {
