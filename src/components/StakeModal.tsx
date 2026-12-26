@@ -1,3 +1,4 @@
+import { FundingPanel } from './FundingPanel';
 import { AlertCircle, CheckCircle2, Loader2, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORIES, type RoundCategory } from '../lib/api';
@@ -156,6 +157,7 @@ export function StakeModal({
           </div>
         </div>
 
+        {walletAddress && <FundingPanel key={walletAddress} address={walletAddress} />}
         {activeRoundId ? (
           <div className="alert alert-warning">
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />

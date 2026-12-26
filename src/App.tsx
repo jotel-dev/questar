@@ -1,3 +1,4 @@
+import { FundingPanel } from './components/FundingPanel';
 import { useCallback, useEffect, useState } from 'react';
 import { Navbar, type NavPage } from './components/Navbar';
 import { StakeModal } from './components/StakeModal';
@@ -401,6 +402,7 @@ export function App() {
         onConnect={() => void handleConnectWallet().catch(() => {})}
         onDisconnect={() => void handleDisconnectWallet()}
       >
+        {walletAddress && !stakeModalOpen && <FundingPanel key={walletAddress} address={walletAddress} />}
         {page === 'home' && (
           <Home
             contractId={questarContract.config.contractId}
