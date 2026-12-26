@@ -1,4 +1,4 @@
-import { requestApiText } from './serverRequest';
+import { requestApiText, type RetryPolicy } from './serverRequest';
 import type { PublicQuestion, RevealData } from './questarContract';
 
 export const CATEGORIES = [
@@ -143,14 +143,14 @@ export function getApiBaseUrl(): string {
   return raw.replace(/\/+$/, '');
 }
 
-async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function apiRequest<T>(path: string, init: RequestInit = {}, policy: RetryPolicy = 'single-attempt'): Promise<T> {
   const url = `${getApiBaseUrl()}${path}`;
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const { res, text } = await requestApiText(url, { ...init, headers });
+  const { res, text } = await requestApiText(url, { ...init, headers }, policy);
   let json: Record<string, unknown> = {};
   if (text) {
     try {
@@ -245,7 +245,7 @@ export async function ensureApiSession(
 }
 
 export function fetchHealth(): Promise<ApiHealth> {
-  return apiRequest<ApiHealth>('/health');
+  return apiRequest<ApiHealth>('/health', {}, 'read-only');
 }
 
 export function requestRoundQuestions(
@@ -278,11 +278,11 @@ export function fetchRoundStatus(
 ): Promise<RoundStatusResponse> {
   return apiRequest<RoundStatusResponse>(`/api/round-status/${encodeURIComponent(roundId)}`, {
     headers: { Authorization: `Bearer ${token}` },
-  });
+  }, 'read-only');
 }
 
 export function fetchRoundReveal(roundId: string): Promise<RoundRevealResponse> {
-  return apiRequest<RoundRevealResponse>(`/api/rounds/${encodeURIComponent(roundId)}/reveal`);
+  return apiRequest<RoundRevealResponse>(`/api/rounds/${encodeURIComponent(roundId)}/reveal`, {}, 'read-only');
 }
 
 export function fetchPracticeQuestions(category: Category): Promise<PracticeQuestionsResponse> {
@@ -306,7 +306,7 @@ export function fetchDailyChallenge(): Promise<{
   questionCount: number;
   entries: DailyLeaderboardEntry[];
 }> {
-  return apiRequest('/api/daily-challenge');
+  return apiRequest('/api/daily-challenge', {}, 'read-only');
 }
 
 export function fetchLeaderboard(
@@ -315,9 +315,9 @@ export function fetchLeaderboard(
   | { mode: 'daily'; dateUtc: string; entries: DailyLeaderboardEntry[] }
   | { mode: 'all'; entries: AllTimeLeaderboardEntry[] }
 > {
-  return apiRequest(`/api/leaderboard?mode=${mode}`);
+  return apiRequest(`/api/leaderboard?mode=${mode}`, {}, 'read-only');
 }
 
 export function fetchProfile(address: string): Promise<PlayerProfileResponse> {
-  return apiRequest<PlayerProfileResponse>(`/api/profile/${encodeURIComponent(address)}`);
+  return apiRequest<PlayerProfileResponse>(`/api/profile/${encodeURIComponent(address)}`, {}, 'read-only');
 }

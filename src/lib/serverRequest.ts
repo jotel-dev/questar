@@ -10,7 +10,11 @@ function changeSlowRequests(delta: number) {
   listeners.forEach((listener) => listener());
 }
 
-export async function requestApiText(url: string, init: RequestInit) {
+export type RetryPolicy = 'single-attempt' | 'read-only';
+
+export async function requestApiText(url: string, init: RequestInit, policy: RetryPolicy = 'single-attempt') {
+  const retryable = policy === 'read-only' && (init.method ?? 'GET').toUpperCase() === 'GET';
+  const maxRetries = retryable ? 3 : 0;
   let slow = false;
   const notice = setTimeout(() => {
     slow = true;
@@ -18,14 +22,18 @@ export async function requestApiText(url: string, init: RequestInit) {
   }, 3000);
   try {
     for (let attempt = 0; ; attempt++) {
+      init.signal?.throwIfAborted();
       const controller = new AbortController();
+      const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
       const timeout = setTimeout(() => controller.abort(), 60000);
       try {
-        const res = await fetch(url, { ...init, signal: controller.signal });
+        const res = await fetch(url, { ...init, signal, redirect: retryable ? init.redirect : 'error' });
         const text = await res.text();
-        if (attempt === 3 || ![408, 502, 503, 504].includes(res.status)) return { res, text };
+        if (attempt === maxRetries || ![408, 502, 503, 504].includes(res.status)) return { res, text };
       } catch {
-        if (attempt === 3) throw new Error('The Questar server is unavailable. Please try again in a moment.');
+        init.signal?.throwIfAborted();
+        if (!retryable) throw new Error('No complete response was received. The server may have processed this request.');
+        if (attempt === maxRetries) throw new Error('The Questar server is unavailable. Please try again in a moment.');
       } finally {
         clearTimeout(timeout);
       }
