@@ -8,7 +8,7 @@ import {
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { explorerTxUrl, type PublicQuestion } from '../lib/questarContract';
 
 export interface ActiveQuizSession {
@@ -40,12 +40,20 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
     Array.from({ length: session.questions.length }, () => null),
   );
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [startedAt] = useState(nowSec);
 
   useEffect(() => {
-    if (!session.submissionDeadline) return;
     const timer = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [session.submissionDeadline]);
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, []);
 
   const question = session.questions[currentIdx];
   const answeredCount = answers.filter((a) => a !== null).length;
@@ -61,14 +69,25 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
     return `${m}:${String(s).padStart(2, '0')}`;
   }
 
-  function selectOption(optIdx: number) {
+  const selectOption = useCallback((optIdx: number) => {
     if (submitting || deadlineExpired) return;
     setAnswers((prev) => {
       const next = [...prev];
       next[currentIdx] = optIdx;
       return next;
     });
-  }
+  }, [currentIdx, submitting, deadlineExpired]);
+
+  useEffect(() => {
+    function answer(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || !/^[1-4]$/.test(event.key)) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+      const index = Number(event.key) - 1;
+      if (question && index < question.options.length) selectOption(index);
+    }
+    window.addEventListener('keydown', answer);
+    return () => window.removeEventListener('keydown', answer);
+  }, [question, selectOption]);
 
   if (!question) {
     return (
@@ -102,6 +121,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
               <span>{deadlineExpired ? 'Deadline Passed' : `Time left: ${formatCountdown(remainingSec)}`}</span>
             </span>
           )}
+          {remainingSec === null && <span className="badge"><Clock size={13} /> Elapsed {formatCountdown(nowSec - startedAt)}</span>}
           <span className="muted" style={{ fontSize: '0.86rem' }}>
             Answered {answeredCount}/{session.questions.length}
           </span>
@@ -125,7 +145,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
         </div>
       )}
 
-      <div className="progress-track" aria-label="Quiz progress">
+      <div className="progress-track" role="progressbar" aria-label="Question position" aria-valuemin={1} aria-valuemax={session.questions.length} aria-valuenow={currentIdx + 1}>
         <div
           className="progress-fill"
           style={{ width: `${((currentIdx + 1) / session.questions.length) * 100}%` }}
@@ -154,6 +174,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
 
         <h2 style={{ margin: 0, fontSize: '1.22rem', lineHeight: 1.4 }}>{question.prompt}</h2>
 
+        <small>Choose an answer or press 1–4.</small>
         <div className="stack" style={{ gap: '0.6rem' }}>
           {question.options.map((opt, idx) => {
             const isSelected = answers[currentIdx] === idx;
@@ -162,6 +183,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
                 key={idx}
                 type="button"
                 disabled={submitting || deadlineExpired}
+                aria-pressed={isSelected}
                 className={`option-btn ${isSelected ? 'selected' : ''}`}
                 onClick={() => selectOption(idx)}
               >
@@ -187,7 +209,7 @@ export function Quiz({ session, submitting, submitError, onSubmit, onExit }: Qui
               className={`btn btn-sm ${
                 isCurrent ? 'btn-primary' : isAnswered ? 'btn-success' : 'btn-secondary'
               }`}
-              style={{ minWidth: 36, padding: '0.35rem 0.5rem' }}
+              style={{ minWidth: 44, padding: '0.35rem 0.5rem' }}
             >
               {idx + 1}
             </button>
