@@ -1,3 +1,4 @@
+import { StakePicker } from './StakePicker';
 import { FundingPanel } from './FundingPanel';
 import { AlertCircle, CheckCircle2, Loader2, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
@@ -12,6 +13,7 @@ import {
 
 export interface StakeModalProps {
   open: boolean;
+  initialAmount: string;
   initialCategory: RoundCategory;
   walletAddress: string | null;
   tokenConfig: TokenConfig | null;
@@ -27,11 +29,10 @@ export interface StakeModalProps {
   onResumeActiveRound: (roundId: string, category: RoundCategory) => Promise<void>;
 }
 
-const PRESET_XLM = ['1', '2', '5', '10'];
-
 export function StakeModal({
   open,
   initialCategory,
+  initialAmount,
   walletAddress,
   tokenConfig,
   accounting,
@@ -42,7 +43,7 @@ export function StakeModal({
   onResumeActiveRound,
 }: StakeModalProps) {
   const [category, setCategory] = useState<RoundCategory>(initialCategory);
-  const [amountInput, setAmountInput] = useState('2');
+  const [amountInput, setAmountInput] = useState(initialAmount);
   const [busy, setBusy] = useState(false);
   const [progressMsg, setProgressMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -56,7 +57,6 @@ export function StakeModal({
     accounting,
     activeRoundId,
   );
-  const maxWinText = parsedStroops ? `${formatXlm(parsedStroops * 2n)} XLM` : '—';
 
   async function handleStart() {
     setErrorMsg(null);
@@ -181,19 +181,7 @@ export function StakeModal({
               </span>
             </div>
 
-            <div className="row">
-              {PRESET_XLM.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  disabled={busy}
-                  className={`btn btn-sm ${amountInput === val ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setAmountInput(val)}
-                >
-                  {val} XLM
-                </button>
-              ))}
-            </div>
+            <StakePicker value={amountInput} onChange={setAmountInput} disabled={busy} />
 
             <input
               id="stake-xlm-input"
@@ -207,10 +195,6 @@ export function StakeModal({
             />
 
             <div className="card-subtle row-between" style={{ fontSize: '0.86rem' }}>
-              <div>
-                <div className="muted">Max Payout (10/10 · 2.0x)</div>
-                <strong>{maxWinText}</strong>
-              </div>
               <div style={{ textAlign: 'right' }}>
                 <div className="muted">Free House Pool</div>
                 <strong>{accounting ? `${formatXlm(accounting.pool)} XLM` : 'Loading...'}</strong>
