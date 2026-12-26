@@ -41,6 +41,18 @@ interface ProfileProps {
   onRefreshChain: () => void;
 }
 
+export function recentStats(rounds: Pick<ProfileRoundSummary, 'score' | 'stakeStroops' | 'payoutStroops' | 'status'>[]) {
+  const settled = rounds.filter((round) => round.status === 'resolved');
+  const wins = settled.filter((round) => BigInt(round.payoutStroops ?? '0') > 0n).length;
+  const scores = settled.flatMap((round) => round.score === null ? [] : [round.score]);
+  return {
+    'Win rate': settled.length ? `${Math.round(100 * wins / settled.length)}%` : '—',
+    'Best score': scores.length ? `${Math.max(...scores)}/10` : '—',
+    'Total staked': `${formatXlm(rounds.reduce((sum, round) => sum + BigInt(round.stakeStroops), 0n), 7)} XLM`,
+    'Total won': `${formatXlm(computeTotalWonStroops(rounds), 7)} XLM`,
+  };
+}
+
 export function Profile({
   walletAddress,
   owedStroops,
@@ -197,6 +209,15 @@ export function Profile({
           <div className="stat-value">{formatXlm(totalWonStroops)} XLM</div>
         </div>
       </div>
+
+      {profile && <section className="card stack">
+        <h2>Recent round stats</h2>
+        <p className="muted">Based on the {profile.rounds.length} rounds in your history. Win rate and best score use settled rounds.</p>
+        <div className="grid-4">
+          {Object.entries(recentStats(profile.rounds)).map(([label, value]) =>
+            <div key={label}><div className="stat-label">{label}</div><strong>{value}</strong></div>)}
+        </div>
+      </section>}
 
       {/* Withdraw Payouts Card */}
       <section className="card row-between">

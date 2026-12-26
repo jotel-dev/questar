@@ -72,6 +72,7 @@ export function Results({
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verification, setVerification] = useState<CommitmentVerificationResult | null>(null);
+  const [revealAttempt, setRevealAttempt] = useState(0);
   const [pollingError, setPollingError] = useState<string | null>(null);
 
   // If staked round is still pending confirmation, poll public reveal endpoint until confirmed.
@@ -82,6 +83,7 @@ export function Results({
     let cancelled = false;
     const roundId = result.roundId;
 
+    let timer: ReturnType<typeof setTimeout>;
     async function pollOnce() {
       try {
         const rev = await fetchRoundReveal(roundId);
@@ -103,17 +105,18 @@ export function Results({
         const msg = err instanceof Error ? err.message : String(err);
         if (!/unavailable until on-chain resolve/i.test(msg)) {
           setPollingError(msg);
+          return;
         }
+        timer = setTimeout(() => void pollOnce(), 3500);
       }
     }
 
     void pollOnce();
-    const timer = setInterval(() => void pollOnce(), 3500);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [result.mode, result.roundId, result.reveal, result.settlementStatus, onRevealLoaded]);
+  }, [result.mode, result.roundId, result.reveal, result.settlementStatus, onRevealLoaded, revealAttempt]);
 
   // Browser SHA-256 verification against live on-chain get_commitment(roundId).
   async function runBrowserVerification(reveal: RevealData) {
@@ -156,6 +159,17 @@ export function Results({
     };
   }, [result.mode, result.reveal]);
 
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+  async function copyHash(label: string, hash: string) {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopyStatus(`${label} hash copied.`);
+    } catch {
+      setCopyStatus(`Copy manually: ${hash}`);
+    }
+  }
+  const confirmed = result.settlementStatus === 'confirmed';
   const multiplier = getMultiplierLabel(result.score);
   const won = result.mode === 'staked' ? BigInt(result.payoutStroops ?? '0') > 0n : result.score >= 7;
   const revealedAnswers = result.reveal?.answers ?? result.practiceCorrectAnswers ?? null;
@@ -167,7 +181,7 @@ export function Results({
           <div className="row">
             <span className={`badge ${won ? 'badge-success' : 'badge-warning'}`}>
               {result.mode === 'staked'
-                ? won
+                ? !confirmed ? (result.settlementStatus === 'expired' ? 'Settlement expired' : 'Awaiting settlement') : won
                   ? `Won ${multiplier}`
                   : 'House Pool Keeps Stake'
                 : 'Practice Complete'}
@@ -187,6 +201,12 @@ export function Results({
           </div>
         </div>
 
+        {result.mode === 'staked' && <ol className="round-steps" aria-label="Round status">
+          <li><strong>Committed</strong>{result.commitmentHash ? 'Recorded' : 'Unknown'}</li>
+          <li><strong>Scored</strong>{result.score}/{result.total}</li>
+          <li><strong>Settled</strong>{confirmed ? 'Confirmed' : result.settlementStatus === 'expired' ? 'Expired' : 'Pending'}</li>
+          <li><strong>Withdrawable</strong>{!confirmed ? 'No credit yet' : won ? 'Payout credited' : 'No payout'}</li>
+        </ol>}
         <div className="grid-3">
           <div className="card-subtle">
             <div className="stat-label">Final Score</div>
@@ -257,26 +277,13 @@ export function Results({
 
         {result.mode === 'staked' && (
           <div className="row" style={{ fontSize: '0.84rem' }}>
-            {result.stakeTxHash && (
-              <a href={explorerTxUrl(result.stakeTxHash)} target="_blank" rel="noreferrer">
-                stake tx <ExternalLink size={12} />
-              </a>
-            )}
-            {result.commitTxHash && (
-              <a href={explorerTxUrl(result.commitTxHash)} target="_blank" rel="noreferrer">
-                commit_round tx <ExternalLink size={12} />
-              </a>
-            )}
-            {result.resolveTxHash && (
-              <a href={explorerTxUrl(result.resolveTxHash)} target="_blank" rel="noreferrer">
-                resolve tx <ExternalLink size={12} />
-              </a>
-            )}
-            {withdrawTxHash && (
-              <a href={explorerTxUrl(withdrawTxHash)} target="_blank" rel="noreferrer">
-                withdraw tx <ExternalLink size={12} />
-              </a>
-            )}
+            {Object.entries({ Stake: result.stakeTxHash, Commitment: result.commitTxHash,
+              Settlement: result.resolveTxHash, Withdrawal: withdrawTxHash }).map(([label, hash]) =>
+              hash && <div key={label} className="row">
+                <a href={explorerTxUrl(hash)} target="_blank" rel="noreferrer">{label} tx <ExternalLink size={12} /></a>
+                <button className="btn btn-secondary btn-sm" onClick={() => void copyHash(label, hash)} aria-label={`Copy ${label.toLowerCase()} transaction hash`}>Copy</button>
+              </div>)}
+            <span role="status" className="mono">{copyStatus}</span>
           </div>
         )}
       </section>
@@ -284,6 +291,16 @@ export function Results({
       {/* On-Chain Commitment Verification Panel */}
       {result.mode === 'staked' && (
         <section className="card stack">
+          <div className="verify-help" onMouseLeave={() => setHelpOpen(false)}>
+            <button className="btn btn-secondary btn-sm" aria-expanded={helpOpen}
+              aria-describedby={helpOpen ? 'verified-help' : undefined}
+              onFocus={() => setHelpOpen(true)} onBlur={() => setHelpOpen(false)}
+              onMouseEnter={() => setHelpOpen(true)} onClick={() => setHelpOpen(true)}
+              onKeyDown={(event) => { if (event.key === 'Escape') setHelpOpen(false); }}>
+              What does Verified mean?
+            </button>
+            {helpOpen && <p role="tooltip" id="verified-help">Verified means your browser matched the revealed questions and answer key to the fingerprint recorded on Stellar before play.</p>}
+          </div>
           <div className="row-between">
             <div className="row">
               {verification?.verified ? (
@@ -320,7 +337,13 @@ export function Results({
                 </strong>{' '}
                 The backend withholds the answer key and secret salt until{' '}
                 <code>resolve(round_id, score)</code> is confirmed on Stellar Testnet.
-                {pollingError && <div style={{ marginTop: 4 }}>Poll error: {pollingError}</div>}
+                {pollingError && <div className="row" role="status">
+                  {pollingError}
+                  <button className="btn btn-secondary" onClick={() => {
+                    setPollingError(null);
+                    setRevealAttempt((count) => count + 1);
+                  }}>Retry reveal</button>
+                </div>}
               </div>
             </div>
           ) : verifying ? (

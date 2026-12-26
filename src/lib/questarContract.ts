@@ -286,10 +286,6 @@ const CONTRACT_ERROR_MESSAGES: Record<number, string> = {
 };
 
 export function mapContractError(err: unknown): string {
-  if (err instanceof Error && err.name === 'WalletError') {
-    return err.message;
-  }
-
   let raw: string;
   if (err instanceof Error) {
     raw = err.message;
@@ -315,7 +311,11 @@ export function mapContractError(err: unknown): string {
       return `${CONTRACT_ERROR_MESSAGES[code]} (Contract #${code})`;
     }
   }
-  if (/User declined|rejected|cancelled|closed the modal/i.test(raw)) {
+  if (/insufficient (?:funds|balance)|underfunded|balance.*too (?:small|low)|tx_insufficient_balance/i.test(raw)) {
+    return 'Your wallet needs more test XLM for this stake and network fees. Choose a smaller stake or fund your Testnet wallet.';
+  }
+  if (err instanceof Error && err.name === 'WalletError') return err.message;
+  if (!/Transaction rejected by Soroban RPC/i.test(raw) && /User declined|rejected|cancelled|closed the modal/i.test(raw)) {
     return 'Wallet request was cancelled or rejected in your wallet.';
   }
   if (/Account not found/i.test(raw)) {
@@ -512,6 +512,9 @@ export class QuestarContractClient {
 
     const sendResp = await this.server.sendTransaction(signedTx);
     if (sendResp.status === 'ERROR') {
+      if (sendResp.errorResult?.result.type === 'txInsufficientBalance') {
+        throw new Error('Insufficient balance for the transaction and fees.');
+      }
       throw new Error(
         `Transaction rejected by Soroban RPC (${method}): ${sendResp.errorResult ? sendResp.errorResult.toXDR('base64') : 'unknown error'}`,
       );
