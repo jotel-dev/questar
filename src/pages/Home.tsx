@@ -1,3 +1,4 @@
+import { StakePicker } from '../components/StakePicker';
 import {
   AlertCircle,
   ArrowRight,
@@ -38,6 +39,8 @@ import {
 } from '../lib/questarContract';
 
 interface HomeProps {
+  stakeAmount: string;
+  onStakeAmount: (amount: string) => void;
   contractId: string;
   walletAddress: string | null;
   accounting: TokenAccounting | null;
@@ -58,6 +61,8 @@ interface HomeProps {
 }
 
 export function Home({
+  stakeAmount,
+  onStakeAmount,
   contractId,
   walletAddress,
   accounting,
@@ -139,9 +144,7 @@ export function Home({
           </div>
 
           <h1 className="hero-title">
-            Questar &mdash;
-            <br />
-            Stake. Play. <span className="hero-title-accent">Win.</span>
+            Stake. Answer. <span className="hero-title-accent">Verify.</span>
           </h1>
 
           <p className="hero-copy">
@@ -171,9 +174,17 @@ export function Home({
           </div>
         </div>
 
-        <div className="hero-graphic" aria-hidden="true">
-          <img src="/assets/hero-brain.png" alt="" />
+        <div className="hero-stake">
+          <h2>Stake amount <small>(XLM)</small></h2>
+          <StakePicker value={stakeAmount} onChange={onStakeAmount} />
         </div>
+      </section>
+
+      <section className="feature-cards" aria-label="How Questar rounds work">
+        <article><Coins /><h2>Soroban payouts</h2><p>The contract reserves the maximum payout when you stake.</p></article>
+        <article><Wallet /><h2>Wallet sign-in</h2><p>Sign a SEP-53 message to start a staked quiz.</p></article>
+        <article><ShieldCheck /><h2>On-chain commitment</h2><p>Check the revealed questions and answer key against the original commitment.</p></article>
+        <article><Timer /><h2>Timeout refund</h2><p>Recover your stake if the round is still open after two hours.</p></article>
       </section>
 
       {chainError && (
@@ -462,7 +473,7 @@ export function Home({
                 {practiceLoading ? (
                   <Loader2 size={16} className="spin" aria-hidden="true" />
                 ) : null}
-                <span>{practiceLoading ? 'Loading...' : 'Try Now'}</span>
+                <span>{practiceLoading ? 'Loading...' : 'Practice'}</span>
                 {!practiceLoading && <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />}
               </button>
             </div>

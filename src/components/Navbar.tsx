@@ -14,10 +14,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { isServerWaking, subscribeToServer } from '../lib/serverRequest';
+import { Loader2 } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
 import { formatXlm, shortAddress } from '../lib/questarContract';
 
-export type NavPage = 'home' | 'quiz' | 'results' | 'leaderboard' | 'profile' | 'history';
+export type NavPage = 'home' | 'quiz' | 'results' | 'leaderboard' | 'profile' | 'history' | 'guide';
 
 interface AppShellProps {
   currentPage: NavPage;
@@ -35,7 +37,7 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: ReadonlyArray<{
-  id: Extract<NavPage, 'home' | 'leaderboard' | 'profile' | 'history'>;
+  id: Extract<NavPage, 'home' | 'leaderboard' | 'profile' | 'history' | 'guide'>;
   label: string;
   Icon: typeof Home;
 }> = [
@@ -43,6 +45,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: 'leaderboard', label: 'Leaderboard', Icon: Trophy },
   { id: 'profile', label: 'Profile', Icon: User },
   { id: 'history', label: 'History', Icon: History },
+  { id: 'guide', label: 'How It Works', Icon: Info },
 ];
 
 export function Navbar({
@@ -59,6 +62,7 @@ export function Navbar({
   onDisconnect,
   children,
 }: AppShellProps) {
+  const waking = useSyncExternalStore(subscribeToServer, isServerWaking);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
@@ -81,11 +85,11 @@ export function Navbar({
       <div className="testnet-banner" role="status">
         <Info size={14} strokeWidth={2} aria-hidden="true" />
         <span>
-          <strong>Stellar Testnet Only — Unaudited Contract:</strong> Questar runs on Stellar
-          Testnet with native <strong>XLM only</strong>. Do not use mainnet funds.
+          <strong>Stellar Testnet only · Unaudited contract</strong>
         </span>
       </div>
 
+      {waking && <div role="status" className="waking-notice"><Loader2 size={18} className="spin" /> Waking the free server, this can take up to a minute</div>}
       <div className="app-shell">
         <aside className="sidebar" aria-label="Sidebar navigation">
           <div className="sidebar-top">

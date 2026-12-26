@@ -28,6 +28,7 @@ import {
   signTransactionWithWallet,
 } from './lib/wallet';
 import { History } from './pages/History';
+import { HowItWorks } from './pages/HowItWorks';
 import { Home } from './pages/Home';
 import { Leaderboard } from './pages/Leaderboard';
 import { Profile } from './pages/Profile';
@@ -47,6 +48,7 @@ export function App() {
   const [loadingChain, setLoadingChain] = useState(true);
   const [chainError, setChainError] = useState<string | null>(null);
 
+  const [stakeAmount, setStakeAmount] = useState('2');
   const [stakeModalOpen, setStakeModalOpen] = useState(false);
   const [stakeModalCategory, setStakeModalCategory] = useState<RoundCategory>('Mathematics');
 
@@ -197,6 +199,11 @@ export function App() {
   }): Promise<void> {
     if (!walletAddress) throw new Error('Connect a Stellar Testnet wallet first.');
 
+    params.onProgress('Checking your Testnet XLM balance...');
+    const balance = await questarContract.getXlmBalance(walletAddress).catch(() => null);
+    if (balance !== null && balance <= params.amountStroops) {
+      throw new Error('Your wallet needs enough test XLM for the stake and network fees. Choose a smaller stake or add test XLM.');
+    }
     params.onProgress('Sign the XLM stake transaction in your wallet...');
     let stakeResult: { roundId: string; txHash: string };
     try {
@@ -381,15 +388,22 @@ export function App() {
     setPage('results');
   }
 
+  function canLeaveQuiz() {
+    return page !== 'quiz' || (!submittingQuiz && window.confirm('Leave this round? Your answers on this device will be lost.'));
+  }
+
   return (
     <>
       <Navbar
         currentPage={page}
         onNavigate={(next) => {
+          if (!canLeaveQuiz()) return;
           setActionError(null);
           setPage(next);
         }}
         onStartNow={() => {
+          if (!canLeaveQuiz()) return;
+          setPage('home');
           setStakeModalCategory('Mathematics');
           setStakeModalOpen(true);
         }}
@@ -400,11 +414,17 @@ export function App() {
         walletError={actionError}
         onDismissWalletError={() => setActionError(null)}
         onConnect={() => void handleConnectWallet().catch(() => {})}
-        onDisconnect={() => void handleDisconnectWallet()}
+        onDisconnect={() => {
+          if (!canLeaveQuiz()) return;
+          if (page === 'quiz') setPage('home');
+          void handleDisconnectWallet();
+        }}
       >
         {walletAddress && !stakeModalOpen && <FundingPanel key={walletAddress} address={walletAddress} />}
         {page === 'home' && (
           <Home
+            stakeAmount={stakeAmount}
+            onStakeAmount={setStakeAmount}
             contractId={questarContract.config.contractId}
             walletAddress={walletAddress}
             accounting={accounting}
@@ -435,7 +455,7 @@ export function App() {
             submitting={submittingQuiz}
             submitError={submitQuizError}
             onSubmit={handleSubmitQuiz}
-            onExit={() => setPage('home')}
+            onExit={() => { if (canLeaveQuiz()) setPage('home'); }}
           />
         )}
 
@@ -457,6 +477,7 @@ export function App() {
         )}
 
         {page === 'leaderboard' && <Leaderboard />}
+        {page === 'guide' && <HowItWorks />}
 
         {page === 'profile' && (
           <Profile
@@ -493,6 +514,7 @@ export function App() {
         key={`${stakeModalOpen ? 'open' : 'closed'}-${stakeModalCategory}`}
         open={stakeModalOpen}
         initialCategory={stakeModalCategory}
+        initialAmount={stakeAmount}
         walletAddress={walletAddress}
         tokenConfig={tokenConfig}
         accounting={accounting}
